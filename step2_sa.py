@@ -1,11 +1,11 @@
-"""Schritt 2: Taegliche Tourenplanung mit Multi-Neighborhood SA nach Ceschia et al. (2024).
+"""Step 2: daily route planning with multi-neighborhood SA following Ceschia et al. (2024).
 
-Loesung = (Pi, Theta, mu):
-  Pi    Liste der Job-Indizes 0..n-1 (globale Reihenfolge)
-  Theta Liste, Theta[j] = (c1,) oder (c1, c2), Eintraege sind Kraft-Indizes 0..m-1
-  mu    Liste, mu[k] = 0 (car) oder 1 (walk)
-Kraefte werden innerhalb eines Tages lokal 0..m-1 durchnummeriert, nurse_ids bildet
-auf die globale Nummer aus Schritt 1 ab.
+Solution = (Pi, Theta, mu):
+  Pi    list of job indices 0..n-1 (global order)
+  Theta list, Theta[j] = (c1,) or (c1, c2), entries are caregiver indices 0..m-1
+  mu    list, mu[k] = 0 (car) or 1 (walk)
+Within a day, caregivers are numbered locally 0..m-1; nurse_ids maps them
+to the global number from step 1.
 """
 from __future__ import annotations
 
@@ -25,10 +25,10 @@ CAR, WALK = 0, 1
 class DayInstance:
     day: int
     jobs: list[Job]
-    nurse_ids: list[int]        # globale Kraft-Nr. je lokalem Index
+    nurse_ids: list[int]        # global caregiver no. per local index
     e: list[int]
     l: list[int]
-    tau: tuple                  # (tau_car, tau_walk) als verschachtelte Listen (schneller als numpy-Indexing)
+    tau: tuple                  # (tau_car, tau_walk) as nested lists (faster than numpy indexing)
     V: int
     elig: list[list[int]] = field(default_factory=list)
     critical: list[bool] = field(default_factory=list)
@@ -39,10 +39,10 @@ class DayInstance:
         inst = cls(day, jobs, nurse_ids, e, l, (tau_car.tolist(), tau_walk.tolist()), V)
         m = len(nurse_ids)
         for j in jobs:
-            # A15: k zulaessig fuer j, wenn e_k <= b_j und a_j + p_j <= l_k
+            # A15: k is eligible for j if e_k <= b_j and a_j + p_j <= l_k
             el = [k for k in range(m) if e[k] <= j.b and j.a + j.p <= l[k]]
             crit = len(el) < j.q
-            if crit:                                     # INITIAL Zeile 3: Signal fuer Schritt 3
+            if crit:                                     # INITIAL line 3: signal for step 3
                 el = list(range(m))
             inst.elig.append(el)
             inst.critical.append(crit)
@@ -57,15 +57,15 @@ class Result:
     Pi: list
     Theta: list
     mu: list
-    routes: dict          # lokale Kraft -> [(job_idx, start)]
+    routes: dict          # local caregiver -> [(job_idx, start)]
     kpi: dict
-    tard: dict            # (job_idx, k) -> Verspaetung
+    tard: dict            # (job_idx, k) -> tardiness
     OT: list
 
 
 # ----------------------------------------------------------------- 2a DECODE
 def decode(inst: DayInstance, Pi, Theta, mu, prm: SAParams, full: bool = False):
-    """Scheduling-Prozedur (FUNKTION DECODE). full=True liefert zusaetzlich Routen und KPIs."""
+    """Scheduling procedure (FUNCTION DECODE). full=True additionally returns routes and KPIs."""
     jobs, tau = inst.jobs, inst.tau
     m = len(inst.e)
     time = list(inst.e)
@@ -93,7 +93,7 @@ def decode(inst: DayInstance, Pi, Theta, mu, prm: SAParams, full: bool = False):
             if arr2 > s2:
                 s2 = arr2
             if s2 > s1 + jb.dmax:
-                s1 = s2 - jb.dmax                       # c1 wartet
+                s1 = s2 - jb.dmax                       # c1 waits
             pairs = ((c1, s1, d1, arr1), (c2, s2, d2, arr2))
         else:
             pairs = ((c1, s1, d1, arr1),)
@@ -112,9 +112,9 @@ def decode(inst: DayInstance, Pi, Theta, mu, prm: SAParams, full: bool = False):
                 wait[c] += s - arr
     OT = [0.0] * m
     ret = [0.0] * m
-    for k in range(m):                                   # Rueckfahrt zum Depot
+    for k in range(m):                                   # return trip to the depot
         if pos[k] == 0 and time[k] == inst.e[k]:
-            ret[k] = inst.e[k]                           # leere Route
+            ret[k] = inst.e[k]                           # empty route
             continue
         back = tmat[k][pos[k]][0]
         TT[k] += back
@@ -164,7 +164,7 @@ def _route_of(inst, Pi, Theta, k):
 
 
 def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_tries: int = 20):
-    """Liefert eine Nachbarloesung (neue Listen) und den Namen der Nachbarschaft."""
+    """Returns a neighboring solution (new lists) and the name of the neighborhood."""
     Pi, Theta, mu = sol
     n, m = len(Pi), len(mu)
     jobs, elig = inst.jobs, inst.elig
@@ -175,9 +175,9 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
             if jobs[j1].q != jobs[j2].q:
                 continue
             cs = rng.random() < 0.5
-            t1, t2 = Theta[j2], Theta[j1]                               # j1 uebernimmt Kraefte von j2
+            t1, t2 = Theta[j2], Theta[j1]                               # j1 takes over the caregivers of j2
             if cs and len(t1) == 2:
-                t1, t2 = t1[::-1], t2[::-1]                             # ueber Kreuz
+                t1, t2 = t1[::-1], t2[::-1]                             # crosswise
             if any(c not in elig[j1] for c in t1) or any(c not in elig[j2] for c in t2):
                 continue
             nPi = Pi[:]
@@ -205,7 +205,7 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
             nmu = mu[:]
             nmu[k1], nmu[k2] = WALK, CAR
             return (Pi, Theta, nmu), "CM"
-        # MovePatient (Hauptnachbarschaft)
+        # MovePatient (main neighborhood)
         j = rng.randrange(n)
         i_new = rng.randrange(n)
         q = jobs[j].q
@@ -214,7 +214,7 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
         th = tuple(rng.sample(elig[j], q))
         i_old = Pi.index(j)
         if i_new == i_old and set(th) == set(Theta[j]):
-            continue                                                    # Nullzug
+            continue                                                    # null move
         nPi = Pi[:]
         nPi.pop(i_old)
         nPi.insert(i_new, j)

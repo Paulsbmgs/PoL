@@ -1,11 +1,12 @@
-"""Visualisierung der Ergebnisse als eigenstaendige HTML-Datei (nur pandas noetig).
+"""Visualization of the results as a standalone HTML file (only pandas required).
 
-Aufruf (im Ordner "PoL Code Test", nach python main.py):
-    python data_visualization.py                 # schreibt ergebnisse/touren.html und oeffnet sie
+Usage (in the folder "PoL Code Test", after python main.py):
+    python data_visualization.py                 # writes ergebnisse/touren.html and opens it
     python data_visualization.py --dir ergebnisse --no-open
 
-Inhalt: Tourenplan je Tag als Gantt (Zeile = Kraft, Balken = Einsatz, duenne Linie = Zeitfenster),
-Tages-KPIs aus kpis.json und der Schichtplan der Woche.
+Content: route plan per day as a Gantt chart (caregiver view and patient view; bar = visit,
+thin line = time window), daily KPIs from kpis.json, the weekly shift plan and a map
+of the patient locations on OpenStreetMap.
 """
 from __future__ import annotations
 
@@ -35,7 +36,7 @@ TILE_CACHE = os.path.join(HERE, "karte_cache")
 
 
 def basemap(points: list, z: int = 15, margin: float = 0.004) -> dict | None:
-    """OSM-Kacheln fuer den Bereich der Punkte; einmal laden, danach aus karte_cache/ (OSM-Nutzungsregeln)."""
+    """OSM tiles for the area of the points; downloaded once, then read from karte_cache/ (OSM tile usage policy)."""
     def tile_xy(lat, lon):
         n = 2 ** z
         return (lon + 180) / 360 * n, (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
@@ -49,11 +50,11 @@ def basemap(points: list, z: int = 15, margin: float = 0.004) -> dict | None:
             for ty in range(int(y0), int(y1) + 1):
                 f = os.path.join(TILE_CACHE, f"{z}_{tx}_{ty}.png")
                 if not os.path.exists(f):
-                    # curl statt urllib: nutzt die System-Zertifikate (python.org-Python auf macOS hat keine)
+                    # curl instead of urllib: uses the system certificates (python.org Python on macOS has none)
                     subprocess.run(["curl", "-sSf", "--max-time", "10", "-A", "uni-routing-project/1.0 (course work)",
                                     "-o", f + ".tmp", TILE_URL.format(z=z, x=tx, y=ty)], check=True)
                     os.replace(f + ".tmp", f)
-                    time.sleep(0.2)  # OSM-Server schonen
+                    time.sleep(0.2)  # go easy on the OSM servers
                 with open(f, "rb") as fh:
                     tiles.append({"x": tx, "y": ty, "src": "data:image/png;base64," + base64.b64encode(fh.read()).decode()})
     except (OSError, subprocess.CalledProcessError) as e:
@@ -238,7 +239,7 @@ function patients(day){
   jobs.forEach(j=>first[j.patient]=Math.min(first[j.patient]??1e9, j.s));
   const pats = Object.keys(first).sort((p,q)=>
     (D.areas[p]||"").localeCompare(D.areas[q]||"") || first[p]-first[q]);
-  const byJob = {};                                   // q = 2: zwei Zeilen in touren.csv, ein Besuch
+  const byJob = {};                                   // q = 2: two rows in touren.csv, one visit
   jobs.forEach((j,n)=>(byJob[j.job] ??= []).push(n));
   const t0 = 480, t1 = Math.max(1200, ...jobs.map(j=>Math.ceil(j.e/60)*60));
   const L=130, R=16, T=24, rowH=26, w=Math.max(700,$("gantt").clientWidth||1100);
@@ -258,7 +259,7 @@ function patients(day){
        (area!==prevArea?`<text x="52" y="${y+rowH/2+4}">${area}</text>`:"");
     prevArea = area;
   });
-  let labels = "";                                    // zuletzt zeichnen, damit kein Balken sie verdeckt
+  let labels = "";                                    // draw last so that no bar hides them
   Object.values(byJob).forEach(ns=>{
     const js = ns.map(n=>jobs[n]), j0 = js[0], y = T + pats.indexOf(j0.patient)*rowH;
     const bh = (rowH-12)/js.length;
@@ -281,14 +282,14 @@ function map(){
   const P = D.points, pats = P.filter(p=>p.patient!=="0"), dep = P.find(p=>p.patient==="0"), B = D.basemap;
   const areas = [...new Set(pats.map(p=>p.area))].sort();
   const col = a => `var(--c${areas.indexOf(a)+1})`;
-  // Web-Mercator in Kachel-Einheiten, wie bei OSM
+  // Web Mercator in tile units, as used by OSM
   const z = B ? B.z : 15, n = 2**z;
   const tx = lon => (lon+180)/360*n, ty = lat => (1 - Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n;
   const box = B ? B.box : [Math.min(...P.map(p=>tx(p.lon)))-.3, Math.min(...P.map(p=>ty(p.lat)))-.3,
                            Math.max(...P.map(p=>tx(p.lon)))+.3, Math.max(...P.map(p=>ty(p.lat)))+.3];
   const W = Math.min(900, $("map").clientWidth||900), sc = W/(box[2]-box[0]), H = (box[3]-box[1])*sc;
   const X = p => (tx(p.lon)-box[0])*sc, Y = p => (ty(p.lat)-box[1])*sc;
-  const kmPx = sc / (40075*Math.cos(38.72*Math.PI/180)/n);   // Pixel pro km
+  const kmPx = sc / (40075*Math.cos(38.72*Math.PI/180)/n);   // pixels per km
   let s = `<svg width="${W}" height="${H}" role="img" aria-label="Karte der Patientenstandorte" style="border-radius:8px">`;
   if(B) B.tiles.forEach(t=>{
     s += `<image href="${t.src}" x="${(t.x-box[0])*sc}" y="${(t.y-box[1])*sc}" width="${sc+.5}" height="${sc+.5}" opacity=".9"/>`;
@@ -298,7 +299,7 @@ function map(){
     s += `<circle class="job pt" data-i="${P.indexOf(p)}" cx="${X(p)}" cy="${Y(p)}" r="${r}"
       fill="${p.jobs?col(p.area):"#fff"}" stroke="${p.jobs?"#fff":col(p.area)}" stroke-width="${p.jobs?1.5:2.5}"/>`;
   });
-  areas.forEach(a=>{                                    // Direktbeschriftung am Gebietsschwerpunkt
+  areas.forEach(a=>{                                    // direct label at the area centroid
     const q = pats.filter(p=>p.area===a), cx = q.reduce((t,p)=>t+X(p),0)/q.length, cy = Math.min(...q.map(Y));
     s += `<text class="mlbl" x="${cx}" y="${cy-12}" text-anchor="middle">${a}</text>`;
   });

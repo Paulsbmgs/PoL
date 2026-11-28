@@ -1,60 +1,62 @@
-# APOIO SAD: Schicht und Tourenplanung (erster Aufschlag)
+# APOIO SAD: Shift and Route Planning (first draft)
 
-Umsetzung des Dokuments "POL Lösungsansatz Schichtplanung und Tourenplanung (Pseudocode)" in Python.
-Die Dateien entsprechen den Algorithmen 0 bis 3 im Dokument.
+Python implementation of the document "POL Lösungsansatz Schichtplanung und Tourenplanung (Pseudocode)".
+The files correspond to algorithms 0 to 3 in that document.
 
-| Datei | Inhalt |
+| File | Content |
 | --- | --- |
-| `config.py` | alle Parameter, jeweils mit Verweis auf die Annahme (A1 bis A20, I1 bis I6) |
-| `step0_data.py` | ALGORITHMUS 0: Excel einlesen, Besuche bilden, Jobs, Zufallsadressen, Reisezeiten, Bedarf r[d,t] |
-| `step1_shifts.py` | ALGORITHMUS 1: MILP (Z1), (N1) bis (N4) mit PuLP |
-| `step2_sa.py` | Schritt 2: DECODE, INITIAL, RANDOM_MOVE (MP, SP, IRS, CM), Multi Neighborhood SA |
-| `main.py` | ALGORITHMUS 3: Gesamtablauf mit Rückkopplung, Ausgabe nach `ergebnisse/` |
-| `data_visualization.py` | erzeugt `ergebnisse/touren.html`: Gantt je Tag (Sicht Pflegekräfte / Patienten), Schichtplan, Karte der Patientenstandorte auf OpenStreetMap |
+| `config.py` | all parameters, each with a reference to its assumption (A1 to A20, I1 to I6) |
+| `step0_data.py` | ALGORITHM 0: read the Excel file, build visits and jobs, random addresses, travel times, demand r[d,t] |
+| `step1_shifts.py` | ALGORITHM 1: MILP (Z1), (N1) to (N4) with PuLP |
+| `step2_sa.py` | Step 2: DECODE, INITIAL, RANDOM_MOVE (MP, SP, IRS, CM), multi-neighborhood SA |
+| `main.py` | ALGORITHM 3: overall procedure with feedback loop, output to `ergebnisse/` |
+| `data_visualization.py` | creates `ergebnisse/touren.html`: Gantt chart per day (caregiver view / patient view), shift plan, map of patient locations on OpenStreetMap |
 
-## Installation und Start
+## Installation and usage
 
 ```bash
 cd "PoL Code Test"
 python3 -m pip install -r requirements.txt
-python3 main.py                                   # schneller Testlauf, ca. 1 bis 3 Minuten
-python3 main.py --iters 1000000 --runs 10 --workers 4   # Einstellungen laut A19 und Ceschia
-python3 main.py --max-iter 1                      # ohne Rückkopplung
+python3 main.py                                   # quick test run, approx. 1 to 3 minutes
+python3 main.py --iters 1000000 --runs 10 --workers 4   # settings according to A19 and Ceschia
+python3 main.py --max-iter 1                      # without feedback loop
+python3 data_visualization.py                     # HTML visualization of the results
 ```
 
-Python 3.9 oder neuer. Wichtig: `pulp<3`, denn PuLP 4 bringt den CBC Solver nicht mehr mit
-(der Code fällt dann auf HiGHS zurück, das extra installiert sein muss).
+Python 3.9 or newer. Important: `pulp<3`, because PuLP 4 no longer ships the CBC solver
+(the code then falls back to HiGHS, which has to be installed separately).
 
-## Ausgaben in `ergebnisse/`
+## Output in `ergebnisse/`
 
-* `schichtplan.csv`: Kraft x Tag mit F, S oder frei
-* `touren.csv`: je Tag und Kraft die Besuche in Reihenfolge mit Modus, Zeitfenster, Start, Ende, Verspätung
-* `kpis.json`: Unterdeckung U, Verlauf der Rückkopplung, KPIs je Tag (Reisezeit, Verspätung, Überstunden, Wartezeit, Auslastung, Autos)
-* `jobs.csv`, `bedarf_r_final.csv`, `knoten_adressen.csv`: Zwischenergebnisse aus Schritt 0
+* `schichtplan.csv`: caregiver x day with F (morning), S (afternoon) or frei (day off)
+* `touren.csv`: visits per day and caregiver in route order, with transport mode, time window, start, end, tardiness
+* `kpis.json`: understaffing U, history of the feedback loop, KPIs per day (travel time, tardiness, overtime, waiting time, utilization, cars)
+* `jobs.csv`, `bedarf_r_final.csv`, `knoten_adressen.csv`: intermediate results of step 0
+* `touren.html`: visualization, created by `data_visualization.py`
 
-## Zusätzliche Annahmen der Implementierung (I1 bis I6)
+## Additional implementation assumptions (I1 to I6)
 
-Die Annahmen A1 bis A20 aus dem Dokument sind im Code als Kommentar `// A..` markiert. Bei der Umsetzung kamen diese dazu:
+The assumptions A1 to A20 from the document are marked in the code with the comment `// A..`. The following were added during implementation:
 
-| Nr. | Annahme | Warum |
+| No. | Assumption | Reason |
 | --- | --- | --- |
-| I1 | Reisezeiten synthetisch statt OSRM oder Google Maps: Luftlinie x 1,3 Umwegfaktor, Auto 25 km/h plus 5 min Parken, zu Fuß 4,5 km/h. Die Matrizen sind dadurch symmetrisch. | Kein Netzzugriff auf einen Routingdienst nötig. Zum Austauschen nur `travel_matrices()` in `step0_data.py` ersetzen. |
-| I2 | Gebietszentren (Algés, Linda-a-Velha, Carnaxide, Outurela, Barronhos) = Ortspunkte aus OpenStreetMap (Nominatim); Zufallsadresse im Umkreis von 0,6 km. Depot = Sitz von APOIO (38.7241, −9.2237), Koordinaten aus Google Maps übernommen. | A11 verlangt zufällige Adressen; die Koordinaten sind Näherungen und sollten geprüft werden. |
-| I3 | Standard I = 100.000 SA Iterationen und 3 Läufe je Tag statt 10^6 und 10. | Ein Lauf mit 10^6 dauert in Python rund 25 s je Tag; für Tests reicht weniger. Über `--iters` und `--runs` einstellbar. |
-| I4 | Für tau_bar in Schritt 0 wird die mittlere Besetzung 10 x 5 / 7 ≈ 7,1 Kräfte angesetzt, also Autoanteil 4 / 7,1. | K_d ist vor Schritt 1 noch unbekannt. In Schritt 2 wird tau_bar je Tag mit dem echten K_d neu berechnet. |
-| I5 | Ein Job je (Patient, Wochentag, Tageszeit); mehrere Besuche desselben Patienten im selben Tageszeit Slot an einem Tag werden zu einem Job. Zeilen mit Gebiet "0" fallen weg. | Folgt aus A7; betrifft nur Einzelfälle. |
-| I6 | Ein Zug, der verworfen wird (unzulässig oder Nullzug), wird bis zu 20 mal neu gezogen; danach zählt die Iteration als verbraucht. | Das Dokument lässt offen, ob verworfene Züge als Iteration zählen. |
+| I1 | Synthetic travel times instead of OSRM or Google Maps: straight-line distance x 1.3 detour factor, car 25 km/h plus 5 min parking, walking 4.5 km/h. The matrices are therefore symmetric. | No network access to a routing service required. To replace, only swap `travel_matrices()` in `step0_data.py`. |
+| I2 | Area centers (Algés, Linda-a-Velha, Carnaxide, Outurela, Barronhos) = place locations from OpenStreetMap (Nominatim); random address within a radius of 0.6 km. Depot = APOIO headquarters (38.7241, −9.2237), coordinates taken from Google Maps. | A11 requires random addresses; the coordinates are approximations and should be checked. |
+| I3 | Default I = 100,000 SA iterations and 3 runs per day instead of 10^6 and 10. | A run with 10^6 takes about 25 s per day in Python; less is enough for testing. Adjustable via `--iters` and `--runs`. |
+| I4 | For tau_bar in step 0, the average staffing of 10 x 5 / 7 ≈ 7.1 caregivers is used, i.e. a car share of 4 / 7.1. | K_d is not yet known before step 1. In step 2, tau_bar is recalculated per day with the actual K_d. |
+| I5 | One job per (patient, weekday, time of day); several visits of the same patient in the same time-of-day slot on one day become one job. Rows with area "0" are dropped. | Follows from A7; affects only individual cases. |
+| I6 | A move that is rejected (infeasible or null move) is redrawn up to 20 times; after that, the iteration counts as used. | The document does not specify whether rejected moves count as an iteration. |
 
-## Erste Beobachtungen aus dem Testlauf
+## First observations from the test run
 
-* Schritt 0 liefert werktags 58 bis 65 Jobs (5 bis 7 Doppelbesuche), am Wochenende je 27. Das passt zu den Werten im Dokument.
-* Der Bedarf r[d,t] hat werktags eine deutliche Spitze zwischen 12:30 und 14:00 (bis zu 11 Kräfte). Schritt 1 lässt deshalb rund 30 Slots unterdeckt.
-* Schritt 2 findet werktags Touren fast ohne Verspätung und ohne Überstunden. Am Sonntag entstehen bei 3 Kräften etwa 36 min Überstunden.
-* Die Rückkopplung ändert wenig: Mit n_min = n_max = 5 gibt es genau 50 Schichten pro Woche, und (N4) begrenzt das Wochenende. Höheres r am Sonntag kann deshalb kaum zusätzliches Personal bringen. Das ist genau der Fall "10 Kräfte reichen nicht" aus dem Dokument, oder ein Hinweis, (N4) oder c_u zu überdenken.
+* Step 0 yields 58 to 65 jobs on weekdays (5 to 7 double visits) and 27 per day at the weekend. This matches the values in the document.
+* The demand r[d,t] has a clear peak on weekdays between 12:30 and 14:00 (up to 11 caregivers). Step 1 therefore leaves about 30 slots understaffed.
+* On weekdays, step 2 finds routes with almost no tardiness and no overtime. On Sunday, with 3 caregivers, about 36 min of overtime occur.
+* The feedback loop changes little: with n_min = n_max = 5 there are exactly 50 shifts per week, and (N4) limits the weekend. A higher r on Sunday can therefore hardly bring additional staff. This is exactly the case "10 caregivers are not enough" from the document, or a hint to reconsider (N4) or c_u.
 
-## Nächste Schritte
+## Next steps
 
-* Echte Reisezeiten (OSRM) einbinden und Gebietskoordinaten prüfen
-* Benchmark: beobachteten Plan aus den Daten (gleicher Wochentag) mit derselben Zielfunktion bewerten
-* Parameter kalibrieren (beta, w4, sigma_CM) und Delta Bewertung oder numba für 10^6 Iterationen
-* Visualisierung: nach `main.py` mit `python3 data_visualization.py` aufrufen (Kartenkacheln werden einmal nach `karte_cache/` geladen)
+* Integrate real travel times (OSRM) and check the area coordinates
+* Benchmark: evaluate the observed plan from the data (same weekday) with the same objective function
+* Calibrate parameters (beta, w4, sigma_CM) and use delta evaluation or numba for 10^6 iterations
+* Visualization: run `python3 data_visualization.py` after `main.py` (map tiles are downloaded once to `karte_cache/`)

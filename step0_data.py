@@ -1,7 +1,7 @@
-"""Schritt 0: Datenaufbereitung (ALGORITHMUS 0).
+"""Step 0: data preparation (ALGORITHM 0).
 
-Liefert Jobs je Wochentag, Reisezeitmatrizen tau_car / tau_walk und den
-Personalbedarf r[d,t] fuer Schritt 1.
+Provides jobs per weekday, travel time matrices tau_car / tau_walk and the
+staffing demand r[d,t] for step 1.
 """
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ import pandas as pd
 
 from config import DAYS, HORIZON, N_SLOTS, SLOT_LEN, DataParams
 
-# I2: Gebietszentren (lat, lon) in Oeiras = Ortspunkte aus OpenStreetMap (Nominatim, place=town/neighbourhood),
-# auf 4 Nachkommastellen (ca. 10 m). Nur fuer synthetische Adressen, echte gibt es aus Datenschutzgruenden nicht (A11).
+# I2: area centers (lat, lon) in Oeiras = place locations from OpenStreetMap (Nominatim, place=town/neighbourhood),
+# rounded to 4 decimals (approx. 10 m). Only used for synthetic addresses; real ones are not available for data protection reasons (A11).
 AREA_CENTERS = {
     "Algés": (38.7028, -9.2288),
         # 38.7027915, -9.2287735
@@ -28,22 +28,22 @@ AREA_CENTERS = {
     "Barronhos": (38.7189, -9.2312),
         # 38.7188560, -9.2312003
 }
-# A11: Sitz von APOIO, Koordinaten aus Google Maps uebernommen (auf 4 Nachkommastellen, ca. 10 m)
+# A11: APOIO headquarters, coordinates taken from Google Maps (rounded to 4 decimals, approx. 10 m)
 DEPOT = (38.7241, -9.2237)
-DEPOT_AREA = "Depot"  # eigenes Gebiet, damit die Regel "gleiches Gebiet" (A12) fuer das Depot nicht greift
+DEPOT_AREA = "Depot"  # separate area, so that the "same area" rule (A12) does not apply to the depot
 
 
 @dataclass
 class Job:
-    jid: int          # global eindeutig
+    jid: int          # globally unique
     patient: int
     day: int          # 0 = Mo ... 6 = So
     slot: str         # Morgen | Mittag | Nachmittag | Abend
-    loc: int          # Knotenindex, Depot = 0
-    a: int            # fruehester Servicebeginn (min ab 08:00)
-    b: int            # spaetester Servicebeginn
-    p: int            # Servicedauer
-    q: int            # 1 oder 2 Kraefte
+    loc: int          # node index, depot = 0
+    a: int            # earliest service start (min from 08:00)
+    b: int            # latest service start
+    p: int            # service duration
+    q: int            # 1 or 2 caregivers
     dmin: int = 0
     dmax: int = 0
     freq: float = 0.0
@@ -52,18 +52,18 @@ class Job:
 @dataclass
 class Prepared:
     jobs: dict[int, list[Job]]   # J[d]
-    tau_car: np.ndarray          # (n+1) x (n+1), Index 0 = Depot
+    tau_car: np.ndarray          # (n+1) x (n+1), index 0 = depot
     tau_walk: np.ndarray
     r: np.ndarray                # 7 x 24
-    load: np.ndarray             # 7 x 24 Arbeitsminuten
+    load: np.ndarray             # 7 x 24 working minutes
     tau_bar: float
-    nodes: pd.DataFrame          # Knoten mit Patient, Gebiet, lat, lon
-    visits: pd.DataFrame         # gebildete Besuche (fuer Benchmark / Plots)
+    nodes: pd.DataFrame          # nodes with patient, area, lat, lon
+    visits: pd.DataFrame         # constructed visits (for benchmark / plots)
 
 
-# ------------------------------------------------------------------ Einlesen
+# ------------------------------------------------------------------ Reading
 def _to_minutes(v) -> float:
-    """Uhrzeit (time, str 'HH:MM[:SS]', Timestamp) -> Minuten ab 08:00."""
+    """Clock time (time, str 'HH:MM[:SS]', Timestamp) -> minutes from 08:00."""
     if v is None or (isinstance(v, float) and math.isnan(v)):
         return np.nan
     if isinstance(v, (dt.time, dt.datetime, pd.Timestamp)):
@@ -86,13 +86,13 @@ def _to_date(v):
     if isinstance(v, dt.date):
         return pd.Timestamp(v)
     try:
-        return pd.to_datetime(str(v).strip(), dayfirst=True).normalize()  # Blaetter Apr/Mai: dd/mm/yyyy
+        return pd.to_datetime(str(v).strip(), dayfirst=True).normalize()  # sheets Apr/May: dd/mm/yyyy
     except (ValueError, TypeError):
         return pd.NaT
 
 
 def load_rows(xlsx_path: str, prm: DataParams) -> pd.DataFrame:
-    """Zeilen 1 bis 4 aus ALGORITHMUS 0."""
+    """Lines 1 to 4 of ALGORITHM 0."""
     sheets = pd.read_excel(xlsx_path, sheet_name=None, dtype=object)
     df = pd.concat(sheets.values(), ignore_index=True)
     df = df.rename(columns={"patient number": "patient", "Date": "date", "Arrival": "arr",
@@ -101,17 +101,17 @@ def load_rows(xlsx_path: str, prm: DataParams) -> pd.DataFrame:
     df["arr"] = df["arr"].map(_to_minutes)
     df["dep"] = df["dep"].map(_to_minutes)
     df["patient"] = pd.to_numeric(df["patient"], errors="coerce")
-    df = df[(df["patient"].fillna(0) != 0) & df["date"].notna() & df["arr"].notna()].copy()  # Zeile 2
+    df = df[(df["patient"].fillna(0) != 0) & df["date"].notna() & df["arr"].notna()].copy()  # line 2
     df["patient"] = df["patient"].astype(int)
-    df["dur"] = df["dep"] - df["arr"]                                                       # Zeile 3
+    df["dur"] = df["dep"] - df["arr"]                                                       # line 3
     bad = df["dep"].isna() | (df["dur"] < prm.min_dur) | (df["dur"] > prm.max_dur)
-    df.loc[bad, "dur"] = np.nan                                                             # Zeile 4, A9
+    df.loc[bad, "dur"] = np.nan                                                             # line 4, A9
     df["weekday"] = df["date"].dt.weekday
     return df[["patient", "area", "date", "weekday", "arr", "dep", "dur", "nurse"]]
 
 
 def build_visits(rows: pd.DataFrame, prm: DataParams) -> pd.DataFrame:
-    """Zeilen 5 bis 7: Zeilen gleicher (Patient, Datum) mit Ankunft max. 10 min auseinander."""
+    """Lines 5 to 7: rows with the same (patient, date) and arrivals at most 10 min apart form one visit."""
     rows = rows.sort_values(["patient", "date", "arr"]).reset_index(drop=True)
     new_visit = (
         (rows["patient"] != rows["patient"].shift())
@@ -131,11 +131,11 @@ def build_visits(rows: pd.DataFrame, prm: DataParams) -> pd.DataFrame:
 
 
 def build_jobs(visits: pd.DataFrame, prm: DataParams) -> tuple[list[Job], pd.DataFrame]:
-    """Zeilen 8 bis 17: regelmaessige Slots werden zu Jobs."""
-    ndays = visits.groupby("weekday")["date"].nunique()   # #Tage mit Wochentag d im Datensatz
-    # Knoten: ein Knoten je Patient (A6: Jobs desselben Patienten haben Reisezeit 0)
+    """Lines 8 to 17: regular slots become jobs."""
+    ndays = visits.groupby("weekday")["date"].nunique()   # number of days with weekday d in the data set
+    # nodes: one node per patient (A6: jobs of the same patient have travel time 0)
     pat_area = visits.groupby("patient")["area"].agg(lambda s: s.mode().iat[0])
-    pat_area = pat_area[pat_area.isin(AREA_CENTERS)]  # Zeilen mit Gebiet "0" fallen raus
+    pat_area = pat_area[pat_area.isin(AREA_CENTERS)]  # rows with area "0" are dropped
     patients = sorted(pat_area.index)
     loc_of = {p: i + 1 for i, p in enumerate(patients)}
 
@@ -159,7 +159,7 @@ def build_jobs(visits: pd.DataFrame, prm: DataParams) -> tuple[list[Job], pd.Dat
     return jobs, nodes
 
 
-# ------------------------------------------------------------ Reisezeiten
+# ------------------------------------------------------------ Travel times
 def _haversine_km(lat1, lon1, lat2, lon2):
     R = 6371.0
     p1, p2 = np.radians(lat1), np.radians(lat2)
@@ -170,7 +170,7 @@ def _haversine_km(lat1, lon1, lat2, lon2):
 
 
 def random_addresses(nodes: pd.DataFrame, prm: DataParams) -> pd.DataFrame:
-    """Zeile 18 (A11, I2): Zufallspunkt im Kreis um das Gebietszentrum, Depot an festen Koordinaten."""
+    """Line 18 (A11, I2): random point in a circle around the area center, depot at fixed coordinates."""
     rng = np.random.default_rng(prm.seed)
     lat, lon = [], []
     for _, row in nodes.iterrows():
@@ -187,24 +187,24 @@ def random_addresses(nodes: pd.DataFrame, prm: DataParams) -> pd.DataFrame:
 
 
 def travel_matrices(nodes: pd.DataFrame, prm: DataParams) -> tuple[np.ndarray, np.ndarray]:
-    """Zeilen 19 bis 21. I1: Luftlinie * Umwegfaktor / Geschwindigkeit statt OSRM.
+    """Lines 19 to 21. I1: straight-line distance * detour factor / speed instead of OSRM.
 
-    Die Matrizen sind dadurch symmetrisch. Mit echten OSRM-Daten einfach diese
-    Funktion ersetzen; der Rest des Codes erwartet nur zwei (n+1)x(n+1) Arrays.
+    The matrices are therefore symmetric. With real OSRM data, simply replace this
+    function; the rest of the code only expects two (n+1)x(n+1) arrays.
     """
     la, lo = nodes["lat"].to_numpy(), nodes["lon"].to_numpy()
     dist = _haversine_km(la[:, None], lo[:, None], la[None, :], lo[None, :]) * prm.detour
     walk = np.ceil(dist / prm.walk_speed_kmh * 60)
-    car = np.ceil(dist / prm.car_speed_kmh * 60) + prm.park_time                       # Zeile 20
+    car = np.ceil(dist / prm.car_speed_kmh * 60) + prm.park_time                       # line 20
     np.fill_diagonal(walk, 0); np.fill_diagonal(car, 0)
     area = nodes["area"].to_numpy()
     same = area[:, None] == area[None, :]
-    car = np.where(same, np.minimum(car, walk), car)                                    # Zeile 21, A12
+    car = np.where(same, np.minimum(car, walk), car)                                    # line 21, A12
     return car.astype(np.int32), walk.astype(np.int32)
 
 
 def mean_nn_travel(locs, tau_car, tau_walk, car_share: float, k: int = 3) -> float:
-    """Zeile 22: mittlere Reisezeit zu den k naechsten Nachbarn, Modusmix car_share."""
+    """Line 22: mean travel time to the k nearest neighbors, mode mix car_share."""
     locs = sorted(set(locs))
     if len(locs) < 2:
         return 0.0
@@ -217,16 +217,16 @@ def mean_nn_travel(locs, tau_car, tau_walk, car_share: float, k: int = 3) -> flo
     return car_share * vals[0] + (1 - car_share) * vals[1]
 
 
-# -------------------------------------------------------------- Bedarf r[d,t]
+# -------------------------------------------------------------- Demand r[d,t]
 def slots_overlapping(lo: float, hi: float) -> list[int]:
-    """Slots t (0-basiert, [30t, 30t+30)), die das Intervall [lo, hi] schneiden."""
+    """Slots t (0-based, [30t, 30t+30)) that intersect the interval [lo, hi]."""
     t0 = max(0, int(lo // SLOT_LEN))
     t1 = min(N_SLOTS - 1, int(math.ceil(hi / SLOT_LEN)) - 1)
     return list(range(t0, max(t0, t1) + 1))
 
 
 def staffing_demand(jobs_by_day, tau_bar, beta):
-    """Zeilen 23 bis 29 (A18)."""
+    """Lines 23 to 29 (A18)."""
     load = np.zeros((7, N_SLOTS))
     qmax = np.zeros((7, N_SLOTS), dtype=int)
     for d, J in jobs_by_day.items():
@@ -241,7 +241,7 @@ def staffing_demand(jobs_by_day, tau_bar, beta):
     return r, load
 
 
-# ------------------------------------------------------------------- Gesamt
+# ------------------------------------------------------------------- Overall
 def prepare(xlsx_path: str, prm: DataParams, n_nurses: int = 10, V: int = 4,
             shifts_per_week: int = 5) -> Prepared:
     rows = load_rows(xlsx_path, prm)
@@ -249,7 +249,7 @@ def prepare(xlsx_path: str, prm: DataParams, n_nurses: int = 10, V: int = 4,
     jobs, nodes = build_jobs(visits, prm)
     nodes = random_addresses(nodes, prm)
     tau_car, tau_walk = travel_matrices(nodes, prm)
-    # I4: |K_d| ist vor Schritt 1 unbekannt, daher mittlere Besetzung 10 * 5 / 7
+    # I4: |K_d| is unknown before step 1, so the average staffing 10 * 5 / 7 is used
     car_share = min(1.0, V / (n_nurses * shifts_per_week / 7))
     tau_bar = mean_nn_travel([j.loc for j in jobs], tau_car, tau_walk, car_share)
     by_day = {d: [j for j in jobs if j.day == d] for d in range(7)}

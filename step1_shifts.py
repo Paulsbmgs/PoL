@@ -1,4 +1,4 @@
-"""Schritt 1: Deterministisches Schichtplanungsmodell (ALGORITHMUS 1), PuLP + CBC."""
+"""Step 1: deterministic shift planning model (ALGORITHM 1), PuLP + CBC."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,8 +16,8 @@ class ShiftPlan:
     e: dict[int, dict[int, int]]   # e[d][k]
     l: dict[int, dict[int, int]]   # l[d][k]
     shift_of: dict[int, dict[int, str]]  # shift_of[d][k] = "F" | "S"
-    u: np.ndarray              # Unterdeckung 7 x 24
-    o: np.ndarray              # Ueberdeckung 7 x 24
+    u: np.ndarray              # understaffing 7 x 24
+    o: np.ndarray              # overstaffing 7 x 24
     U: float
     status: str
     log: list[str]
@@ -25,24 +25,24 @@ class ShiftPlan:
 
 
 def coverage() -> dict[tuple[str, int], int]:
-    """cov[s,t] = 1, wenn Schicht s den Slot t ganz abdeckt."""
+    """cov[s,t] = 1 if shift s fully covers slot t."""
     return {(s, t): int(e <= t * SLOT_LEN and (t + 1) * SLOT_LEN <= l)
             for s, (e, l) in SHIFTS.items() for t in range(N_SLOTS)}
 
 
 def _var(model, name, lowBound=None, cat="Continuous"):
-    """Variable anlegen, kompatibel mit PuLP 2.x (LpVariable) und 4.x (model.add_variable)."""
+    """Create a variable, compatible with PuLP 2.x (LpVariable) and 4.x (model.add_variable)."""
     if hasattr(model, "add_variable"):
         return model.add_variable(name, lowBound=lowBound, cat=cat)
     return pulp.LpVariable(name, lowBound=lowBound, cat=cat)
 
 
 def _solver(name, msg, time_limit):
-    """Solver waehlen: "gurobi", "cbc", "highs" oder "auto" (Gurobi, falls verfuegbar, sonst CBC, sonst HiGHS).
+    """Choose the solver: "gurobi", "cbc", "highs" or "auto" (Gurobi if available, otherwise CBC, otherwise HiGHS).
 
-    Gurobi laeuft ueber gurobipy (pip install gurobipy). Ohne Lizenz greift die
-    eingeschraenkte pip-Lizenz (max. 2000 Variablen und Restriktionen); das Modell hier
-    hat 476 Variablen und rund 270 Restriktionen und passt daher hinein.
+    Gurobi runs via gurobipy (pip install gurobipy). Without a license, the restricted
+    pip license applies (max. 2000 variables and constraints); the model here has
+    476 variables and about 270 constraints and therefore fits.
     """
     name = name.lower()
     if name in ("gurobi", "auto"):
@@ -91,7 +91,7 @@ def solve_shifts(r: np.ndarray, prm: ShiftParams, msg: bool = False) -> ShiftPla
         status = pulp.LpStatus[m.status]
         if status in ("Optimal", "Not Solved") and m.sol_status in (1, 2):
             break
-        # Zeile 5: unzulaessig -> erst (N4) entfernen, dann n_min senken
+        # line 5: infeasible -> first remove (N4), then lower n_min
         if wmax is not None:
             log.append("unzulaessig: (N4) entfernt"); wmax = None
         elif n_min > 0:
@@ -102,7 +102,7 @@ def solve_shifts(r: np.ndarray, prm: ShiftParams, msg: bool = False) -> ShiftPla
     K, S = range(prm.n_nurses), list(SHIFTS)
     xv = {(k, d, s): int(round(x[k][d][s].value() or 0)) for k in K for d in range(7) for s in S}
     Kd, e, l, sh = {}, {}, {}, {}
-    for d in range(7):                                                               # Zeilen 6 bis 9
+    for d in range(7):                                                               # lines 6 to 9
         Kd[d], e[d], l[d], sh[d] = [], {}, {}, {}
         for k in K:
             for s in S:

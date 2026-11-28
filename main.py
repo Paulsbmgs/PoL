@@ -1,11 +1,11 @@
-"""Schritt 3: Rueckkopplung und Hauptprogramm (ALGORITHMUS 3).
+"""Step 3: feedback loop and main program (ALGORITHM 3).
 
-Aufruf (im Ordner "PoL Code Test"):
-    python main.py                       # Standard: I = 100.000, 3 SA-Laeufe je Tag, max. 5 Iterationen
+Usage (in the folder "PoL Code Test"):
+    python main.py                       # default: I = 100,000, 3 SA runs per day, max. 5 iterations
     python main.py --iters 1000000 --runs 10 --max-iter 5 --workers 4
-    python main.py --max-iter 1          # reines Sequenzverfahren ohne Rueckkopplung
+    python main.py --max-iter 1          # purely sequential procedure without feedback loop
 
-Ergebnisse landen in ./ergebnisse/ (CSV und JSON).
+Results are written to ./ergebnisse/ (CSV and JSON).
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import pandas as pd
 
 from config import DAYS, SHIFTS, SLOT_LEN, Params
 from step0_data import jobs_frame, prepare, slots_overlapping
-from step1_shifts import solve_shif21ts
+from step1_shifts import solve_shifts
 from step2_sa import CAR, DayInstance, simulated_annealing
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,7 +33,7 @@ def hhmm(t: float) -> str:
 
 
 def _solve_day(args):
-    """Ein Tag, R SA-Laeufe, beste Loesung zurueck (Zeilen 5 und 6). Top-Level fuer multiprocessing."""
+    """One day, R SA runs, returns the best solution (lines 5 and 6). Top level for multiprocessing."""
     inst, sa_prm, runs, base_seed = args
     best = None
     for seed in range(1, runs + 1):
@@ -59,7 +59,7 @@ def solve_week(prep, plan, prm: Params, iteration: int):
 
 
 def critical_slots(insts, results, plan, prm: Params):
-    """Zeilen 7 bis 12."""
+    """Lines 7 to 12."""
     crit = set()
     for inst in insts:
         d, res = inst.day, results[inst.day]
@@ -71,7 +71,7 @@ def critical_slots(insts, results, plan, prm: Params):
             if ot > prm.main.theta_OT:
                 k = inst.nurse_ids[k_loc]
                 _, l = SHIFTS[plan.shift_of[d][k]]
-                crit.add((d, l // SLOT_LEN - 1))       # letzter Slot der Schicht
+                crit.add((d, l // SLOT_LEN - 1))       # last slot of the shift
     return crit
 
 
@@ -81,7 +81,7 @@ def write_outputs(outdir, prep, plan, insts, results, history, prm):
     pd.DataFrame(prep.r, index=DAYS).to_csv(os.path.join(outdir, "bedarf_r_final.csv"))
     prep.nodes.to_csv(os.path.join(outdir, "knoten_adressen.csv"), index=False)
 
-    # Schichtplan Kraft x Tag
+    # shift plan caregiver x day
     tab = pd.DataFrame("frei", index=[f"Kraft {k + 1}" for k in range(prm.shift.n_nurses)], columns=DAYS)
     for d in range(7):
         for k, s in plan.shift_of[d].items():
@@ -141,16 +141,16 @@ def main(xlsx=DEFAULT_XLSX, prm: Params | None = None, outdir=os.path.join(HERE,
     history = []
     for it in range(1, prm.main.max_iter + 1):
         print(f"\nIteration {it}")
-        plan = solve_shifts(prep.r, prm.shift)                                         # Schritt 1
+        plan = solve_shifts(prep.r, prm.shift)                                         # step 1
         print(f"  Schritt 1 ({plan.solver}): {plan.status}, Unterdeckung U = {plan.U:.0f} Slots, "
               f"Kraefte je Tag {[len(plan.K[d]) for d in range(7)]}")
-        insts, results = solve_week(prep, plan, prm, it)                               # Schritt 2
+        insts, results = solve_week(prep, plan, prm, it)                               # step 2
         for d in range(7):
             k = results[d].kpi
             print(f"  {DAYS[d]}: f={results[d].cost:7.1f}  Reise={k.get('travel_total', 0):4.0f}  "
                   f"Versp.Summe={k.get('tard_sum', 0):5.0f}  Versp.max={k.get('tard_max', 0):4.0f}  "
                   f"OT={k.get('OT_total', 0):4.0f}  kritisch={k.get('n_critical', 0)}")
-        crit = critical_slots(insts, results, plan, prm)                               # Schritt 3
+        crit = critical_slots(insts, results, plan, prm)                               # step 3
         history.append({"iter": it, "U": plan.U, "kritische_slots": len(crit),
                         "kosten": {DAYS[d]: results[d].cost for d in range(7)}})
         if not crit:

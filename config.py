@@ -1,88 +1,88 @@
-"""Zentrale Parameter fuer alle Stufen.
+"""Central parameters for all steps.
 
-Jede Zahl, die aus einer Annahme stammt, ist mit der Nummer aus dem Dokument
-"POL Loesungsansatz Schichtplanung und Tourenplanung (Pseudocode)" markiert (A1 bis A20).
-Annahmen, die erst bei der Implementierung dazugekommen sind, heissen I1, I2, ...
-und sind in README.md gesammelt.
+Every number that comes from an assumption is marked with its number from the document
+"POL Loesungsansatz Schichtplanung und Tourenplanung (Pseudocode)" (A1 to A20).
+Assumptions that were only added during implementation are called I1, I2, ...
+and are collected in README.md.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 
-# ---------------------------------------------------------------- Zeit (A1, A3)
-HORIZON = 720                 # Minuten von 08:00 (t = 0) bis 20:00 (t = 720)       // A1
-SLOT_LEN = 30                 # 30-min-Slots
-N_SLOTS = HORIZON // SLOT_LEN # 24 Slots
+# ---------------------------------------------------------------- Time (A1, A3)
+HORIZON = 720                 # minutes from 08:00 (t = 0) to 20:00 (t = 720)       // A1
+SLOT_LEN = 30                 # 30-min slots
+N_SLOTS = HORIZON // SLOT_LEN # 24 slots
 DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
-SHIFTS = {"F": (0, 480), "S": (240, 720)}  # F 08:00 bis 16:00, S 12:00 bis 20:00  // A3
+SHIFTS = {"F": (0, 480), "S": (240, 720)}  # F 08:00 to 16:00, S 12:00 to 20:00  // A3
 
 
 @dataclass
 class DataParams:
-    """Schritt 0."""
-    min_dur: int = 3               # Dauer ausserhalb [3, 120] gilt als fehlerhaft    // A9
+    """Step 0."""
+    min_dur: int = 3               # duration outside [3, 120] is treated as an error // A9
     max_dur: int = 120
-    fallback_dur: int = 28         # globaler Median                                 // A9
-    visit_gap: int = 10            # Zeilen gleicher (Patient, Datum) innerhalb 10 min = ein Besuch
-    regular_freq: float = 0.5      # Slot regelmaessig ab 50 % der Wochentage        // A7
-    tw_half: int = 30              # Zeitfenster Median +- 30 min                    // A8
-    double_share: float = 0.5      # q = 2 ab 50 % Doppelbesuchen                    // A10
-    # Tageszeit-Slots in Minuten ab 08:00: Morgen < 11:00, Mittag < 14:30, Nachmittag < 17:00
+    fallback_dur: int = 28         # global median                                   // A9
+    visit_gap: int = 10            # rows with same (patient, date) within 10 min = one visit
+    regular_freq: float = 0.5      # slot counts as regular from 50 % of the weekdays // A7
+    tw_half: int = 30              # time window = median +- 30 min                  // A8
+    double_share: float = 0.5      # q = 2 from 50 % double visits                   // A10
+    # time-of-day slots in minutes from 08:00: Morgen < 11:00, Mittag < 14:30, Nachmittag < 17:00
     slot_bounds: tuple = (180, 390, 540)
-    beta: float = 1.2              # Puffer Personalbedarf                           // A18
-    park_time: int = 5             # Parkzeit je Autofahrt                           // A12
-    # ---- I1: synthetische Reisezeiten statt OSRM/Google Maps (siehe README)
-    car_speed_kmh: float = 25.0    # mittlere Stadtgeschwindigkeit Auto              // I1
-    walk_speed_kmh: float = 4.5    # Gehgeschwindigkeit                              // I1
-    detour: float = 1.3            # Umwegfaktor Luftlinie -> Strasse               // I1
-    addr_radius_km: float = 0.6    # Streuung der Zufallsadressen um das Gebietszentrum // A11, I2
-    seed: int = 42                 # Zufallsadressen reproduzierbar
+    beta: float = 1.2              # buffer for staffing demand                      // A18
+    park_time: int = 5             # parking time per car trip                       // A12
+    # ---- I1: synthetic travel times instead of OSRM/Google Maps (see README)
+    car_speed_kmh: float = 25.0    # average urban speed by car                      // I1
+    walk_speed_kmh: float = 4.5    # walking speed                                   // I1
+    detour: float = 1.3            # detour factor straight line -> road             // I1
+    addr_radius_km: float = 0.6    # spread of random addresses around the area center // A11, I2
+    seed: int = 42                 # makes the random addresses reproducible
 
 
 @dataclass
 class ShiftParams:
-    """Schritt 1."""
+    """Step 1."""
     n_nurses: int = 10                                     # A2
     n_min: int = 5                                         # A4
     n_max: int = 5                                         # A4
-    c_u: float = 100.0                                     # Kosten Unterdeckung je Slot
-    c_o: float = 1.0                                       # Kosten Ueberdeckung je Slot
-    weekend_max: int | None = 1                            # (N4), None schaltet sie ab
-    time_limit: int = 60                                   # Sekunden
-    solver: str = "auto"                                   # "gurobi" | "cbc" | "highs" | "auto" (Gurobi, sonst CBC)
-    # avail[k][d] = 0 fuer Urlaub oder Wunschfrei; None = alle verfuegbar
+    c_u: float = 100.0                                     # cost of understaffing per slot
+    c_o: float = 1.0                                       # cost of overstaffing per slot
+    weekend_max: int | None = 1                            # (N4), None disables it
+    time_limit: int = 60                                   # seconds
+    solver: str = "auto"                                   # "gurobi" | "cbc" | "highs" | "auto" (Gurobi, otherwise CBC)
+    # avail[k][d] = 0 for vacation or requested day off; None = all available
     avail: list | None = None
 
 
 @dataclass
 class SAParams:
-    """Schritt 2, Ceschia et al. (2024) Tabelle 3 plus Anpassungen."""
-    V: int = 4                     # Fahrzeuge                                       // A13
-    w1: float = 1 / 3              # Reisezeit                                       // A16
-    w2: float = 1 / 3              # Summe Verspaetung
-    w3: float = 1 / 3              # max. Verspaetung
-    w4: float = 1.0                # Ueberstunden (zu kalibrieren)
+    """Step 2, Ceschia et al. (2024) Table 3 plus adjustments."""
+    V: int = 4                     # vehicles                                        // A13
+    w1: float = 1 / 3              # travel time                                     // A16
+    w2: float = 1 / 3              # total tardiness
+    w3: float = 1 / 3              # max. tardiness
+    w4: float = 1.0                # overtime (to be calibrated)
     T0: float = 6.11
     Tf: float = 0.13
     alpha: float = 0.9863
     rho: float = 0.063
     sigma_SP: float = 0.04
     sigma_IRS: float = 0.04
-    sigma_CM: float = 0.04         # neue Nachbarschaft ChangeMode                   // A20
-    I: int = 100_000               # A19 nennt 10^6; Standard hier kleiner fuer schnelle Testlaeufe (I3)
-    ref_travel: float = 18.0       # Referenz-Reisezeit fuer die T-Skalierung        // A19
-    initial_sorted: bool = False   # Startpermutation zufaellig (Ceschia) oder nach a[j]
+    sigma_CM: float = 0.04         # new neighborhood ChangeMode                     // A20
+    I: int = 100_000               # A19 states 10^6; default is smaller here for quick test runs (I3)
+    ref_travel: float = 18.0       # reference travel time for scaling T             // A19
+    initial_sorted: bool = False   # initial permutation random (Ceschia) or sorted by a[j]
 
 
 @dataclass
 class MainParams:
-    """Schritt 3."""
-    theta_tard: float = 15.0       # max. Verspaetung je Job in min
-    theta_OT: float = 30.0         # Ueberstunden je Kraft in min
-    max_iter: int = 5              # 1 = reines Sequenzverfahren
-    runs: int = 3                  # SA-Laeufe je Tag (Ceschia: 10)
-    workers: int = 1               # >1 = Tage parallel mit multiprocessing
+    """Step 3."""
+    theta_tard: float = 15.0       # max. tardiness per job in min
+    theta_OT: float = 30.0         # overtime per caregiver in min
+    max_iter: int = 5              # 1 = purely sequential procedure
+    runs: int = 3                  # SA runs per day (Ceschia: 10)
+    workers: int = 1               # >1 = days in parallel with multiprocessing
 
 
 @dataclass

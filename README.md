@@ -39,6 +39,31 @@ python main.py --max-iter 1                      # without feedback loop
 python data_visualization.py                     # HTML visualization of the results
 ```
 
+### Main parameters of `main.py`
+
+The parameters are nested, from the outside to the inside:
+
+```
+--max-iter  feedback rounds: shift plan -> routes -> adjust demand
+ └─ 7 days   (--workers = how many days are computed at the same time)
+     └─ --runs   independent SA runs per day, the best one is kept
+         └─ --iters (I)   iterations (neighborhood moves) within one SA run
+```
+
+| Option | Default | What it controls |
+| --- | --- | --- |
+| `--max-iter` | 5 | Number of feedback rounds. Each round solves the shift plan (step 1) and the routes (step 2); afterwards the demand `r[d,t]` is increased by 1 in every critical slot (step 3). The loop stops early when there are no critical slots left. `1` = no feedback loop. |
+| `--runs` | 3 | Number of independent SA runs per day, each with a different seed. The cheapest solution is kept. More runs increase the chance of a good solution (Ceschia et al. use 10). |
+| `--iters` (I) | 100,000 | Length of one SA run, measured in moves (MovePatient, SwapPatients, InRouteSwap, ChangeMode). More iterations = more thorough search, longer runtime (A19 suggests 10^6). |
+| `--workers` | 1 | Number of processes. The 7 days are independent and can be computed in parallel. Only affects the runtime, not the result; more than 7 brings no benefit. |
+
+Worst-case effort: `max-iter × 7 days × runs × I` SA moves, with the defaults 5 × 7 × 3 × 100,000 ≈ 10.5 million.
+`I` and `runs` improve the routes for a given shift plan, `max-iter` improves the interplay between shift plan and routes.
+
+Further options: `--beta` (buffer for the staffing demand, A18), `--solver auto|gurobi|cbc|highs` (MILP solver for step 1), `--no-n4` (disable the weekend constraint N4), `--xlsx` (input file), `--out` (output folder, default `results/`).
+
+**Reproducibility:** all random decisions use fixed seeds. The random addresses use `seed = 42` (`config.py`), each SA run uses the seed `1000 × feedback round + run` (1001, 1002, 1003, 2001, …). With the same input, parameters and solver, every call of `main.py` therefore returns exactly the same solution, independent of `--workers`.
+
 ## Output in `results/`
 
 * `shift_plan.csv`: caregiver x day with M (morning shift), A (afternoon shift) or off

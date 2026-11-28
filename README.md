@@ -9,30 +9,43 @@ The files correspond to algorithms 0 to 3 in that document.
 | `step0_data.py` | ALGORITHM 0: read the Excel file, build visits and jobs, random addresses, travel times, demand r[d,t] |
 | `step1_shifts.py` | ALGORITHM 1: MILP (Z1), (N1) to (N4) with PuLP |
 | `step2_sa.py` | Step 2: DECODE, INITIAL, RANDOM_MOVE (MP, SP, IRS, CM), multi-neighborhood SA |
-| `main.py` | ALGORITHM 3: overall procedure with feedback loop, output to `ergebnisse/` |
-| `data_visualization.py` | creates `ergebnisse/touren.html`: Gantt chart per day (caregiver view / patient view), shift plan, map of patient locations on OpenStreetMap |
+| `main.py` | ALGORITHM 3: overall procedure with feedback loop, output to `results/` |
+| `data_visualization.py` | creates `results/routes.html`: Gantt chart per day (caregiver view / patient view), shift plan, map of patient locations on OpenStreetMap |
 
-## Installation and usage
+## Installation
+
+The code needs a few packages (PuLP, pandas, NumPy, openpyxl). Install them in a **virtual environment** (`.venv`) inside the project folder. The `.venv` folder is not part of the repository (see `.gitignore`), so everyone who clones the project has to create it once:
 
 ```bash
-cd "PoL Code Test"
-python3 -m pip install -r requirements.txt
-python3 main.py                                   # quick test run, approx. 1 to 3 minutes
-python3 main.py --iters 1000000 --runs 10 --workers 4   # settings according to A19 and Ceschia
-python3 main.py --max-iter 1                      # without feedback loop
-python3 data_visualization.py                     # HTML visualization of the results
+git clone https://github.com/Paulsbmgs/PoL.git
+cd PoL
+python3 -m venv .venv                          # create the virtual environment (once)
+source .venv/bin/activate                      # activate it (macOS / Linux)
+# .venv\Scripts\activate                       # activate it (Windows)
+pip install -r requirements.txt                # install the packages into .venv
 ```
+
+Activate the environment again in every new terminal (`source .venv/bin/activate`); the prompt then starts with `(.venv)`. In VS Code, select `.venv` once via "Python: Select Interpreter". Without the activated `.venv`, Python reports errors such as `No module named 'pulp'`.
 
 Python 3.9 or newer. Important: `pulp<3`, because PuLP 4 no longer ships the CBC solver
 (the code then falls back to HiGHS, which has to be installed separately).
 
-## Output in `ergebnisse/`
+## Usage
 
-* `schichtplan.csv`: caregiver x day with F (morning), S (afternoon) or frei (day off)
-* `touren.csv`: visits per day and caregiver in route order, with transport mode, time window, start, end, tardiness
+```bash
+python main.py                                   # quick test run, approx. 1 to 3 minutes
+python main.py --iters 1000000 --runs 10 --workers 4   # settings according to A19 and Ceschia
+python main.py --max-iter 1                      # without feedback loop
+python data_visualization.py                     # HTML visualization of the results
+```
+
+## Output in `results/`
+
+* `shift_plan.csv`: caregiver x day with M (morning shift), A (afternoon shift) or off
+* `routes.csv`: visits per day and caregiver in route order, with transport mode, time window, start, end, tardiness
 * `kpis.json`: understaffing U, history of the feedback loop, KPIs per day (travel time, tardiness, overtime, waiting time, utilization, cars)
-* `jobs.csv`, `bedarf_r_final.csv`, `knoten_adressen.csv`: intermediate results of step 0
-* `touren.html`: visualization, created by `data_visualization.py`
+* `jobs.csv`, `demand_r_final.csv`, `nodes.csv`: intermediate results of step 0
+* `routes.html`: visualization, created by `data_visualization.py`
 
 ## Additional implementation assumptions (I1 to I6)
 
@@ -59,4 +72,4 @@ The assumptions A1 to A20 from the document are marked in the code with the comm
 * Integrate real travel times (OSRM) and check the area coordinates
 * Benchmark: evaluate the observed plan from the data (same weekday) with the same objective function
 * Calibrate parameters (beta, w4, sigma_CM) and use delta evaluation or numba for 10^6 iterations
-* Visualization: run `python3 data_visualization.py` after `main.py` (map tiles are downloaded once to `karte_cache/`)
+* Visualization: run `python3 data_visualization.py` after `main.py` (map tiles are downloaded once to `map_cache/`)

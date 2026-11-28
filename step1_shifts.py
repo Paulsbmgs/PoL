@@ -15,7 +15,7 @@ class ShiftPlan:
     K: dict[int, list[int]]    # K_d
     e: dict[int, dict[int, int]]   # e[d][k]
     l: dict[int, dict[int, int]]   # l[d][k]
-    shift_of: dict[int, dict[int, str]]  # shift_of[d][k] = "F" | "S"
+    shift_of: dict[int, dict[int, str]]  # shift_of[d][k] = "M" | "A"
     u: np.ndarray              # understaffing 7 x 24
     o: np.ndarray              # overstaffing 7 x 24
     U: float
@@ -50,7 +50,7 @@ def _solver(name, msg, time_limit):
         if g.available():
             return g
         if name == "gurobi":
-            raise RuntimeError("Gurobi nicht verfuegbar: pip install gurobipy (und ggf. Lizenz einrichten)")
+            raise RuntimeError("Gurobi not available: pip install gurobipy (and set up a license if needed)")
     if name in ("cbc", "auto") and hasattr(pulp, "PULP_CBC_CMD"):
         return pulp.PULP_CBC_CMD(msg=msg, timeLimit=time_limit)
     return pulp.HiGHS(msg=msg, timeLimit=time_limit)
@@ -60,7 +60,7 @@ def _build(r, prm: ShiftParams, n_min, weekend_max):
     K, D, S, T = range(prm.n_nurses), range(7), list(SHIFTS), range(N_SLOTS)
     avail = prm.avail or [[1] * 7 for _ in K]
     cov = coverage()
-    m = pulp.LpProblem("Schichtplanung", pulp.LpMinimize)
+    m = pulp.LpProblem("ShiftPlanning", pulp.LpMinimize)
     x = {k: {d: {s: _var(m, f"x_{k}_{d}_{s}", cat="Binary") for s in S} for d in D} for k in K}
     u = {d: {t: _var(m, f"u_{d}_{t}", lowBound=0) for t in T} for d in D}
     o = {d: {t: _var(m, f"o_{d}_{t}", lowBound=0) for t in T} for d in D}
@@ -93,11 +93,11 @@ def solve_shifts(r: np.ndarray, prm: ShiftParams, msg: bool = False) -> ShiftPla
             break
         # line 5: infeasible -> first remove (N4), then lower n_min
         if wmax is not None:
-            log.append("unzulaessig: (N4) entfernt"); wmax = None
+            log.append("infeasible: (N4) removed"); wmax = None
         elif n_min > 0:
-            n_min -= 1; log.append(f"unzulaessig: n_min auf {n_min} gesenkt")
+            n_min -= 1; log.append(f"infeasible: n_min lowered to {n_min}")
         else:
-            raise RuntimeError("Schichtmodell unzulaessig, avail pruefen")
+            raise RuntimeError("shift model infeasible, check avail")
 
     K, S = range(prm.n_nurses), list(SHIFTS)
     xv = {(k, d, s): int(round(x[k][d][s].value() or 0)) for k in K for d in range(7) for s in S}

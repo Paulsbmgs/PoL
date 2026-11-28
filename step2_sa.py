@@ -230,7 +230,7 @@ def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose
     if not inst.jobs:
         return Result(0.0, [], [], [WALK] * len(inst.e), {}, {"cost": 0, "n_jobs": 0}, {}, [0.0] * len(inst.e))
     if not inst.e:
-        raise ValueError(f"Tag {inst.day}: Jobs vorhanden, aber keine Kraft eingeteilt")
+        raise ValueError(f"day {inst.day}: jobs exist, but no caregiver is scheduled")
     phi = inst.tau_bar / prm.ref_travel if inst.tau_bar > 0 else 1.0     # A19
     T0, Tf = phi * prm.T0, phi * prm.Tf
     I = prm.I

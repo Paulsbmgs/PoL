@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 HORIZON = 720                 # minutes from 08:00 (t = 0) to 20:00 (t = 720)       // A1
 SLOT_LEN = 30                 # 30-min slots
 N_SLOTS = HORIZON // SLOT_LEN # 24 slots
-DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
-SHIFTS = {"F": (0, 480), "S": (240, 720)}  # F 08:00 to 16:00, S 12:00 to 20:00  // A3
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+SHIFTS = {"M": (0, 480), "A": (240, 720)}  # M (morning) 08:00 to 16:00, A (afternoon) 12:00 to 20:00  // A3
 
 
 @dataclass
@@ -28,7 +28,7 @@ class DataParams:
     regular_freq: float = 0.5      # slot counts as regular from 50 % of the weekdays // A7
     tw_half: int = 30              # time window = median +- 30 min                  // A8
     double_share: float = 0.5      # q = 2 from 50 % double visits                   // A10
-    # time-of-day slots in minutes from 08:00: Morgen < 11:00, Mittag < 14:30, Nachmittag < 17:00
+    # time-of-day slots in minutes from 08:00: morning < 11:00, midday < 14:30, afternoon < 17:00, otherwise evening
     slot_bounds: tuple = (180, 390, 540)
     beta: float = 1.2              # buffer for staffing demand                      // A18
     park_time: int = 5             # parking time per car trip                       // A12

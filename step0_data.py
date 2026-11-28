@@ -37,8 +37,8 @@ DEPOT_AREA = "Depot"  # separate area, so that the "same area" rule (A12) does n
 class Job:
     jid: int          # globally unique
     patient: int
-    day: int          # 0 = Mo ... 6 = So
-    slot: str         # Morgen | Mittag | Nachmittag | Abend
+    day: int          # 0 = Mon ... 6 = Sun
+    slot: str         # morning | midday | afternoon | evening
     loc: int          # node index, depot = 0
     a: int            # earliest service start (min from 08:00)
     b: int            # latest service start
@@ -126,7 +126,7 @@ def build_visits(rows: pd.DataFrame, prm: DataParams) -> pd.DataFrame:
     ).reset_index(drop=True)
     b1, b2, b3 = prm.slot_bounds
     v["slot"] = np.select([v["arr"] < b1, v["arr"] < b2, v["arr"] < b3],
-                          ["Morgen", "Mittag", "Nachmittag"], "Abend")
+                          ["morning", "midday", "afternoon"], "evening")
     return v
 
 

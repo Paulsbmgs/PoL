@@ -1,8 +1,8 @@
 """Visualization of the results as a standalone HTML file (only pandas required).
 
 Usage (in the folder "PoL Code Test", after python main.py):
-    python data_visualization.py                 # writes ergebnisse/touren.html and opens it
-    python data_visualization.py --dir ergebnisse --no-open
+    python data_visualization.py                 # writes results/routes.html and opens it
+    python data_visualization.py --dir results --no-open
 
 Content: route plan per day as a Gantt chart (caregiver view and patient view; bar = visit,
 thin line = time window), daily KPIs from kpis.json, the weekly shift plan and a map
@@ -32,11 +32,11 @@ def to_min(hhmm: str) -> int:
 
 
 TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-TILE_CACHE = os.path.join(HERE, "karte_cache")
+TILE_CACHE = os.path.join(HERE, "map_cache")
 
 
 def basemap(points: list, z: int = 15, margin: float = 0.004) -> dict | None:
-    """OSM tiles for the area of the points; downloaded once, then read from karte_cache/ (OSM tile usage policy)."""
+    """OSM tiles for the area of the points; downloaded once, then read from map_cache/ (OSM tile usage policy)."""
     def tile_xy(lat, lon):
         n = 2 ** z
         return (lon + 180) / 360 * n, (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
@@ -58,28 +58,28 @@ def basemap(points: list, z: int = 15, margin: float = 0.004) -> dict | None:
                 with open(f, "rb") as fh:
                     tiles.append({"x": tx, "y": ty, "src": "data:image/png;base64," + base64.b64encode(fh.read()).decode()})
     except (OSError, subprocess.CalledProcessError) as e:
-        print(f"Kartenhintergrund nicht verfuegbar ({e}), Karte ohne Hintergrund")
+        print(f"map background not available ({e}), drawing the map without background")
         return None
     return {"z": z, "box": [x0, y0, x1, y1], "tiles": tiles}
 
 
 def load(resdir: str) -> dict:
-    tours = pd.read_csv(os.path.join(resdir, "touren.csv"))
-    plan = pd.read_csv(os.path.join(resdir, "schichtplan.csv"), index_col=0)
+    tours = pd.read_csv(os.path.join(resdir, "routes.csv"))
+    plan = pd.read_csv(os.path.join(resdir, "shift_plan.csv"), index_col=0)
     with open(os.path.join(resdir, "kpis.json"), encoding="utf-8") as f:
         kpis = json.load(f)
 
     jobs = []
     for r in tours.itertuples(index=False):
-        a, b = r.fenster.split("-")
+        a, b = r.window.split("-")
         jobs.append({
-            "tag": r.tag, "kraft": int(r.kraft), "modus": r.modus, "pos": int(r.pos),
+            "day": r.day, "caregiver": int(r.caregiver), "mode": r.mode, "pos": int(r.pos),
             "job": int(r.job), "patient": str(r.patient), "slot": r.slot, "q": int(r.q),
-            "a": to_min(a), "b": to_min(b), "s": to_min(r.start), "e": to_min(r.ende),
-            "fenster": r.fenster, "start": r.start, "ende": r.ende,
-            "dauer": int(r.dauer), "versp": float(r.verspaetung),
+            "a": to_min(a), "b": to_min(b), "s": to_min(r.start), "e": to_min(r.end),
+            "window": r.window, "start": r.start, "end": r.end,
+            "duration": int(r.duration), "tard": float(r.tardiness),
         })
-    nodes = pd.read_csv(os.path.join(resdir, "knoten_adressen.csv"))
+    nodes = pd.read_csv(os.path.join(resdir, "nodes.csv"))
     areas = {str(p): a for p, a in zip(nodes["patient"], nodes["area"])}
     jobs_per_pat = pd.read_csv(os.path.join(resdir, "jobs.csv"))["patient"].astype(str).value_counts().to_dict()
     points = [{"patient": str(r.patient), "area": r.area, "lat": float(r.lat), "lon": float(r.lon),
@@ -93,16 +93,16 @@ def load(resdir: str) -> dict:
         "areas": areas,
         "points": points,
         "basemap": basemap(points),
-        "kpis": kpis.get("tage", {}),
-        "woche": kpis.get("woche", {}),
-        "U": kpis.get("unterdeckung_U"),
+        "kpis": kpis.get("days", {}),
+        "week": kpis.get("week", {}),
+        "U": kpis.get("understaffing_U"),
     }
 
 
 TEMPLATE = r"""<!doctype html>
-<html lang="de"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Touren- und Schichtplan</title>
+<title>Route and shift plan</title>
 <style>
 :root{color-scheme:light;--surface:#fff;--surface-2:#f5f5f4;--text:#191919;--text-2:#666;--grid:#e6e6e6;
  --car:#257de0;--walk:#f47230;--shift:#ecebe8;--late:#ec4647;--window:#8a8a8a;
@@ -138,79 +138,79 @@ svg .lbl{paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejo
 table{border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:5px 12px;text-align:center;border-bottom:1px solid var(--grid)}
 th:first-child,td:first-child{text-align:left}
-td.F{background:color-mix(in srgb,var(--car) 18%,transparent)}
-td.S{background:color-mix(in srgb,var(--walk) 22%,transparent)}
-td.frei{color:var(--text-2)}
+td.M{background:color-mix(in srgb,var(--car) 18%,transparent)}
+td.A{background:color-mix(in srgb,var(--walk) 22%,transparent)}
+td.off{color:var(--text-2)}
 </style></head><body><main>
-<h1>Touren- und Schichtplan</h1>
+<h1>Route and shift plan</h1>
 <p class="sub" id="week"></p>
 <div class="bar"><div class="tabs" role="tablist" id="tabs"></div>
- <div class="tabs" role="tablist" id="views" aria-label="Ansicht">
-  <button role="tab" data-v="kraft">Sicht Pflegekraefte</button><button role="tab" data-v="patient">Sicht Patienten</button>
+ <div class="tabs" role="tablist" id="views" aria-label="View">
+  <button role="tab" data-v="caregiver">Caregiver view</button><button role="tab" data-v="patient">Patient view</button>
  </div></div>
 <div class="tiles" id="tiles"></div>
 <div class="legend">
- <span><i class="sw" style="background:var(--car)"></i>Einsatz, Kraft mit Auto</span>
- <span><i class="sw" style="background:var(--walk)"></i>Einsatz, Kraft zu Fuss</span>
- <span id="lg-shift"><i class="sw" style="background:var(--shift)"></i>Schicht</span>
- <span><i class="sw" style="height:2px;background:var(--window)"></i>Zeitfenster des Einsatzes</span>
- <span><i class="sw" style="border:2px solid var(--late)"></i>verspaetet (! = Minuten)</span>
- <span id="lg-k" hidden>K3 = Kraft 3, K3+K7 = Doppelbesuch</span>
+ <span><i class="sw" style="background:var(--car)"></i>visit, caregiver by car</span>
+ <span><i class="sw" style="background:var(--walk)"></i>visit, caregiver on foot</span>
+ <span id="lg-shift"><i class="sw" style="background:var(--shift)"></i>shift</span>
+ <span><i class="sw" style="height:2px;background:var(--window)"></i>time window of the visit</span>
+ <span><i class="sw" style="border:2px solid var(--late)"></i>late (! = minutes)</span>
+ <span id="lg-k" hidden>C3 = caregiver 3, C3+C7 = double visit</span>
 </div>
 <div id="gantt"></div>
-<h2>Schichtplan der Woche</h2>
+<h2>Weekly shift plan</h2>
 <div id="plan"></div>
-<h2>Patientenstandorte</h2>
+<h2>Patient locations</h2>
 <div class="legend" id="map-legend"></div>
 <div id="map"></div>
-<p class="sub">Synthetische Adressen (A11, I2): Zufallspunkt um das Gebietszentrum, Seed 42. Gefuellt = mit Jobs im Wochenplan,
- Ring = Patient ohne regelmaessigen Job. Groesse = Jobs pro Woche. Kartenhintergrund: © OpenStreetMap contributors (ODbL).</p>
+<p class="sub">Synthetic addresses (A11, I2): random point around the area center, seed 42. Filled = has jobs in the weekly plan,
+ ring = patient without a regular job. Size = jobs per week. Map background: © OpenStreetMap contributors (ODbL).</p>
 <div id="tip"></div>
 </main>
 <script>
 const D = __DATA__;
 const $ = id => document.getElementById(id);
 const hm = m => String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
-const W = D.woche;
-$("week").textContent = `Woche: Reisezeit ${Math.round(W.reisezeit||0)} min · Verspaetung ${Math.round(W.verspaetung_summe||0)} min `+
-  `(max ${Math.round(W.verspaetung_max||0)}) · Ueberstunden ${Math.round(W.ueberstunden||0)} min · Unterdeckung U = ${D.U}`;
+const W = D.week;
+$("week").textContent = `Week: travel time ${Math.round(W.travel_time||0)} min · tardiness ${Math.round(W.tardiness_sum||0)} min `+
+  `(max ${Math.round(W.tardiness_max||0)}) · overtime ${Math.round(W.overtime||0)} min · understaffing U = ${D.U}`;
 
 function tiles(day){
   const k = D.kpis[day]||{};
-  const items = [["Einsaetze",k.n_jobs],["Kraefte",k.n_nurses],["Reisezeit (min)",k.travel_total],
-    ["Verspaetung (min)",k.tard_sum],["max. Verspaetung",k.tard_max],["Ueberstunden (min)",k.OT_total],["Kosten f",k.cost]];
+  const items = [["visits",k.n_jobs],["caregivers",k.n_nurses],["travel time (min)",k.travel_total],
+    ["tardiness (min)",k.tard_sum],["max. tardiness",k.tard_max],["overtime (min)",k.OT_total],["cost f",k.cost]];
   $("tiles").innerHTML = items.map(([l,v])=>`<div class="tile"><div class="v">${v==null?"–":Math.round(v)}</div><div class="l">${l}</div></div>`).join("");
 }
 
 function gantt(day){
-  const jobs = D.jobs.filter(j=>j.tag===day);
+  const jobs = D.jobs.filter(j=>j.day===day);
   const pIdx = D.plan.cols.indexOf(day);
-  const nurses = [...new Set(jobs.map(j=>j.kraft))];
-  D.plan.rows.forEach((r,i)=>{const k=i+1; if(D.plan.cells[i][pIdx]!=="frei" && !nurses.includes(k)) nurses.push(k)});
+  const nurses = [...new Set(jobs.map(j=>j.caregiver))];
+  D.plan.rows.forEach((r,i)=>{const k=i+1; if(D.plan.cells[i][pIdx]!=="off" && !nurses.includes(k)) nurses.push(k)});
   nurses.sort((a,b)=>a-b);
   const t0 = 480, t1 = Math.max(1200, ...jobs.map(j=>Math.ceil(j.e/60)*60));
   const L=96, R=16, T=24, rowH=38, w=Math.max(700,$("gantt").clientWidth||1100);
   const h = T + nurses.length*rowH + 8;
   const x = m => L + (m-t0)/(t1-t0)*(w-L-R);
-  let s = `<svg width="${w}" height="${h}" role="img" aria-label="Tourenplan ${day}">`;
+  let s = `<svg width="${w}" height="${h}" role="img" aria-label="Route plan ${day}">`;
   for(let m=t0;m<=t1;m+=60){
     s+=`<line x1="${x(m)}" x2="${x(m)}" y1="${T-4}" y2="${h-8}" stroke="var(--grid)"/>`+
        `<text x="${x(m)}" y="${T-10}" text-anchor="middle">${hm(m)}</text>`;
   }
   nurses.forEach((k,i)=>{
     const y = T + i*rowH, sh = D.plan.cells[k-1]?.[pIdx];
-    const mode = (jobs.find(j=>j.kraft===k)||{}).modus;
-    s+=`<text class="row-label" x="8" y="${y+rowH/2-2}">Kraft ${k}</text>`+
-       `<text x="8" y="${y+rowH/2+12}">${sh||""}${mode?(mode==="car"?" · Auto":" · zu Fuss"):""}</text>`;
+    const mode = (jobs.find(j=>j.caregiver===k)||{}).mode;
+    s+=`<text class="row-label" x="8" y="${y+rowH/2-2}">Caregiver ${k}</text>`+
+       `<text x="8" y="${y+rowH/2+12}">${sh||""}${mode?(mode==="car"?" · car":" · on foot"):""}</text>`;
     if(D.shifts[sh]){const [a,b]=D.shifts[sh];
       s+=`<rect x="${x(a)}" y="${y+3}" width="${x(b)-x(a)}" height="${rowH-6}" rx="4" fill="var(--shift)"/>`;}
   });
   jobs.forEach((j,n)=>{
-    const i = nurses.indexOf(j.kraft), y = T + i*rowH, late = j.versp>0;
+    const i = nurses.indexOf(j.caregiver), y = T + i*rowH, late = j.tard>0;
     s+=`<line x1="${x(j.a)}" x2="${x(j.b)}" y1="${y+rowH-9}" y2="${y+rowH-9}" stroke="var(--window)" stroke-width="2"/>`;
     s+=`<rect class="job" data-n="${n}" x="${x(j.s)+1}" y="${y+7}" width="${Math.max(3,x(j.e)-x(j.s)-2)}" height="${rowH-20}" rx="3"
-        fill="var(--${j.modus==="car"?"car":"walk"})" ${late?'stroke="var(--late)" stroke-width="2"':""}/>`;
-    if(late) s+=`<text x="${x(j.e)+2}" y="${y+16}" style="fill:var(--late);font-weight:600">!${Math.round(j.versp)}</text>`;
+        fill="var(--${j.mode==="car"?"car":"walk"})" ${late?'stroke="var(--late)" stroke-width="2"':""}/>`;
+    if(late) s+=`<text x="${x(j.e)+2}" y="${y+16}" style="fill:var(--late);font-weight:600">!${Math.round(j.tard)}</text>`;
   });
   s+="</svg>";
   $("gantt").innerHTML = s;
@@ -222,9 +222,9 @@ function bindTips(jobs){
   $("gantt").querySelectorAll(".job").forEach(el=>{
     const j = jobs[+el.dataset.n];
     el.addEventListener("mousemove",ev=>{
-      tip.innerHTML = `<b>Job ${j.job}</b> · Patient ${j.patient}<br>Kraft ${j.kraft}, Position ${j.pos} (${j.modus==="car"?"Auto":"zu Fuss"})<br>`+
-        `Fenster ${j.fenster} · ${j.slot}<br>Einsatz ${j.start}–${j.ende} (${j.dauer} min)<br>Kraefte benoetigt q = ${j.q}`+
-        (j.versp>0?`<br><b>Verspaetung ${Math.round(j.versp)} min</b>`:"");
+      tip.innerHTML = `<b>Job ${j.job}</b> · patient ${j.patient}<br>caregiver ${j.caregiver}, position ${j.pos} (${j.mode==="car"?"car":"on foot"})<br>`+
+        `window ${j.window} · ${j.slot}<br>visit ${j.start}–${j.end} (${j.duration} min)<br>caregivers required q = ${j.q}`+
+        (j.tard>0?`<br><b>tardiness ${Math.round(j.tard)} min</b>`:"");
       tip.style.display="block";
       const tx = Math.min(ev.clientX+14, innerWidth-tip.offsetWidth-8);
       tip.style.left=tx+"px"; tip.style.top=(ev.clientY+14)+"px";
@@ -234,18 +234,18 @@ function bindTips(jobs){
 }
 
 function patients(day){
-  const jobs = D.jobs.filter(j=>j.tag===day);
+  const jobs = D.jobs.filter(j=>j.day===day);
   const first = {};
   jobs.forEach(j=>first[j.patient]=Math.min(first[j.patient]??1e9, j.s));
   const pats = Object.keys(first).sort((p,q)=>
     (D.areas[p]||"").localeCompare(D.areas[q]||"") || first[p]-first[q]);
-  const byJob = {};                                   // q = 2: two rows in touren.csv, one visit
+  const byJob = {};                                   // q = 2: two rows in routes.csv, one visit
   jobs.forEach((j,n)=>(byJob[j.job] ??= []).push(n));
   const t0 = 480, t1 = Math.max(1200, ...jobs.map(j=>Math.ceil(j.e/60)*60));
   const L=130, R=16, T=24, rowH=26, w=Math.max(700,$("gantt").clientWidth||1100);
   const h = T + pats.length*rowH + 8;
   const x = m => L + (m-t0)/(t1-t0)*(w-L-R);
-  let s = `<svg width="${w}" height="${h}" role="img" aria-label="Besuche je Patient ${day}">`;
+  let s = `<svg width="${w}" height="${h}" role="img" aria-label="Visits per patient ${day}">`;
   for(let m=t0;m<=t1;m+=60){
     s+=`<line x1="${x(m)}" x2="${x(m)}" y1="${T-4}" y2="${h-8}" stroke="var(--grid)"/>`+
        `<text x="${x(m)}" y="${T-10}" text-anchor="middle">${hm(m)}</text>`;
@@ -266,11 +266,11 @@ function patients(day){
     s+=`<line x1="${x(j0.a)}" x2="${x(j0.b)}" y1="${y+rowH-4}" y2="${y+rowH-4}" stroke="var(--window)" stroke-width="2"/>`;
     js.forEach((j,k)=>{
       s+=`<rect class="job" data-n="${ns[k]}" x="${x(j.s)+1}" y="${y+5+k*bh}" width="${Math.max(3,x(j.e)-x(j.s)-2)}"
-          height="${bh-(js.length>1?1:0)}" rx="2" fill="var(--${j.modus==="car"?"car":"walk"})"
-          ${j.versp>0?'stroke="var(--late)" stroke-width="2"':""}/>`;
+          height="${bh-(js.length>1?1:0)}" rx="2" fill="var(--${j.mode==="car"?"car":"walk"})"
+          ${j.tard>0?'stroke="var(--late)" stroke-width="2"':""}/>`;
     });
-    const end = Math.max(...js.map(j=>j.e)), late = Math.max(...js.map(j=>j.versp));
-    labels+=`<text class="lbl" x="${x(end)+4}" y="${y+rowH/2+3}" style="fill:var(--text)">${js.map(j=>"K"+j.kraft).join("+")}</text>`;
+    const end = Math.max(...js.map(j=>j.e)), late = Math.max(...js.map(j=>j.tard));
+    labels+=`<text class="lbl" x="${x(end)+4}" y="${y+rowH/2+3}" style="fill:var(--text)">${js.map(j=>"C"+j.caregiver).join("+")}</text>`;
     if(late>0) labels+=`<text class="lbl" x="${x(end)+8+js.length*22}" y="${y+rowH/2+3}" style="fill:var(--late);font-weight:600">!${Math.round(late)}</text>`;
   });
   s+=labels+"</svg>";
@@ -290,7 +290,7 @@ function map(){
   const W = Math.min(900, $("map").clientWidth||900), sc = W/(box[2]-box[0]), H = (box[3]-box[1])*sc;
   const X = p => (tx(p.lon)-box[0])*sc, Y = p => (ty(p.lat)-box[1])*sc;
   const kmPx = sc / (40075*Math.cos(38.72*Math.PI/180)/n);   // pixels per km
-  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Karte der Patientenstandorte" style="border-radius:8px">`;
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Map of patient locations" style="border-radius:8px">`;
   if(B) B.tiles.forEach(t=>{
     s += `<image href="${t.src}" x="${(t.x-box[0])*sc}" y="${(t.y-box[1])*sc}" width="${sc+.5}" height="${sc+.5}" opacity=".9"/>`;
   });
@@ -314,12 +314,12 @@ function map(){
   s += `</svg>`;
   $("map").innerHTML = s;
   $("map-legend").innerHTML = areas.map(a=>`<span><i class="sw" style="background:${col(a)};border-radius:50%;width:10px"></i>${a} (${pats.filter(p=>p.area===a).length})</span>`).join("")+
-    `<span><i class="sw" style="border:2px solid var(--text-2);border-radius:50%;width:10px;background:none"></i>ohne Job</span>`;
+    `<span><i class="sw" style="border:2px solid var(--text-2);border-radius:50%;width:10px;background:none"></i>no job</span>`;
   const tip = $("tip");
   $("map").querySelectorAll(".pt").forEach(el=>{
     const p = P[+el.dataset.i];
     el.addEventListener("mousemove",ev=>{
-      tip.innerHTML = `<b>Patient ${p.patient}</b> · ${p.area}<br>${p.jobs} Jobs pro Woche<br>${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`;
+      tip.innerHTML = `<b>patient ${p.patient}</b> · ${p.area}<br>${p.jobs} jobs per week<br>${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`;
       tip.style.display="block"; tip.style.left=Math.min(ev.clientX+14, innerWidth-tip.offsetWidth-8)+"px"; tip.style.top=(ev.clientY+14)+"px";
     });
     el.addEventListener("mouseleave",()=>tip.style.display="none");
@@ -330,16 +330,16 @@ function planTable(){
   const P = D.plan;
   $("plan").innerHTML = `<table><thead><tr><th></th>${P.cols.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>`+
     P.rows.map((r,i)=>`<tr><td>${r}</td>${P.cells[i].map(c=>`<td class="${c}">${c}</td>`).join("")}</tr>`).join("")+
-    `</tbody></table><p class="sub">F = Frueh (${D.shifts.F.map(hm).join("–")}), S = Spaet (${D.shifts.S.map(hm).join("–")})</p>`;
+    `</tbody></table><p class="sub">M = morning shift (${D.shifts.M.map(hm).join("–")}), A = afternoon shift (${D.shifts.A.map(hm).join("–")}), off = day off</p>`;
 }
 
-let cur = D.days[0], view = "kraft";
-function draw(){ (view==="kraft" ? gantt : patients)(cur); }
+let cur = D.days[0], view = "caregiver";
+function draw(){ (view==="caregiver" ? gantt : patients)(cur); }
 function show(day){
   cur = day;
   $("tabs").querySelectorAll("button").forEach(b=>b.setAttribute("aria-selected", b.dataset.d===day));
   $("views").querySelectorAll("button").forEach(b=>b.setAttribute("aria-selected", b.dataset.v===view));
-  $("lg-shift").hidden = view!=="kraft"; $("lg-k").hidden = view==="kraft";
+  $("lg-shift").hidden = view!=="caregiver"; $("lg-k").hidden = view==="caregiver";
   tiles(day); draw();
 }
 $("tabs").innerHTML = D.days.map(d=>`<button role="tab" data-d="${d}">${d}</button>`).join("");
@@ -351,15 +351,15 @@ planTable(); map(); show(cur);
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Ergebnisse als HTML darstellen")
-    ap.add_argument("--dir", default=os.path.join(HERE, "ergebnisse"))
+    ap = argparse.ArgumentParser(description="render the results as HTML")
+    ap.add_argument("--dir", default=os.path.join(HERE, "results"))
     ap.add_argument("--no-open", action="store_true")
     a = ap.parse_args()
     data = load(a.dir)
-    out = os.path.join(a.dir, "touren.html")
+    out = os.path.join(a.dir, "routes.html")
     with open(out, "w", encoding="utf-8") as f:
         f.write(TEMPLATE.replace("__DATA__", json.dumps(data, ensure_ascii=False)))
-    print(f"geschrieben: {out}")
+    print(f"written: {out}")
     if not a.no_open:
         webbrowser.open("file://" + out)
 

@@ -71,7 +71,7 @@ class SAParams:
     sigma_IRS: float = 0.04
     sigma_CM: float = 0.04         # new neighborhood ChangeMode                     // A20
     I: int = 100_000               # A19 states 10^6; default is smaller here for quick test runs (I3)
-    ref_travel: float = 18.0       # reference travel time for scaling T             // A19
+    ref_travel: float = 18.0       # mean pairwise travel time of the Kummer instances, for scaling T // A19
     initial_sorted: bool = False   # initial permutation random (Ceschia) or sorted by a[j]
 
 

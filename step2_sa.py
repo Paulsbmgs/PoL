@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from config import SAParams
-from step0_data import Job, mean_nn_travel
+from step0_data import Job, mean_nn_travel, mean_pair_travel
 
 CAR, WALK = 0, 1
 
@@ -32,7 +32,8 @@ class DayInstance:
     V: int
     elig: list[list[int]] = field(default_factory=list)
     critical: list[bool] = field(default_factory=list)
-    tau_bar: float = 0.0
+    tau_bar: float = 0.0        # mean travel time to the 3 nearest neighbors (KPI, as in step 0)
+    tau_avg: float = 0.0        # mean travel time over all pairs, used to scale the temperature (A19)
 
     @classmethod
     def build(cls, day, jobs, nurse_ids, e, l, tau_car, tau_walk, V):
@@ -47,7 +48,9 @@ class DayInstance:
             inst.elig.append(el)
             inst.critical.append(crit)
         share = min(1.0, V / m) if m else 0.0
-        inst.tau_bar = mean_nn_travel([j.loc for j in jobs], tau_car, tau_walk, share)
+        locs = [j.loc for j in jobs]
+        inst.tau_bar = mean_nn_travel(locs, tau_car, tau_walk, share)
+        inst.tau_avg = mean_pair_travel(locs, tau_car, tau_walk, share)
         return inst
 
 
@@ -231,7 +234,9 @@ def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose
         return Result(0.0, [], [], [WALK] * len(inst.e), {}, {"cost": 0, "n_jobs": 0}, {}, [0.0] * len(inst.e))
     if not inst.e:
         raise ValueError(f"day {inst.day}: jobs exist, but no caregiver is scheduled")
-    phi = inst.tau_bar / prm.ref_travel if inst.tau_bar > 0 else 1.0     # A19
+    # A19: rescale T0, Tf like Ceschia et al. (Sec. 6.2): ratio of the mean pairwise travel time to that of
+    # the Kummer training instances (ref_travel ~ 18 min); tau_bar (nearest neighbors) would underestimate it
+    phi = inst.tau_avg / prm.ref_travel if inst.tau_avg > 0 else 1.0
     T0, Tf = phi * prm.T0, phi * prm.Tf
     I = prm.I
     levels = math.log(Tf / T0) / math.log(prm.alpha)

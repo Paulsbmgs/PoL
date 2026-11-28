@@ -5,7 +5,7 @@ The files correspond to algorithms 0 to 3 in that document.
 
 | File | Content |
 | --- | --- |
-| `config.py` | all parameters, each with a reference to its assumption (A1 to A20, I1 to I6) |
+| `config.py` | all parameters, each with a reference to its assumption (A1 to A20, I1 to I7) |
 | `step0_data.py` | ALGORITHM 0: read the Excel file, build visits and jobs, random addresses, travel times, demand r[d,t] |
 | `step1_shifts.py` | ALGORITHM 1: MILP (Z1), (N1) to (N4) with PuLP |
 | `step2_sa.py` | Step 2: DECODE, INITIAL, RANDOM_MOVE (MP, SP, IRS, CM), multi-neighborhood SA |
@@ -72,7 +72,7 @@ Further options: `--beta` (buffer for the staffing demand, A18), `--solver auto|
 * `jobs.csv`, `demand_r_final.csv`, `nodes.csv`: intermediate results of step 0
 * `routes.html`: visualization, created by `data_visualization.py`
 
-## Additional implementation assumptions (I1 to I6)
+## Additional implementation assumptions (I1 to I7)
 
 The assumptions A1 to A20 from the document are marked in the code with the comment `// A..`. The following were added during implementation:
 
@@ -84,6 +84,7 @@ The assumptions A1 to A20 from the document are marked in the code with the comm
 | I4 | For tau_bar in step 0, the average staffing of 10 x 5 / 7 ≈ 7.1 caregivers is used, i.e. a car share of 4 / 7.1. | K_d is not yet known before step 1. In step 2, tau_bar is recalculated per day with the actual K_d. |
 | I5 | One job per (patient, weekday, time of day); several visits of the same patient in the same time-of-day slot on one day become one job. Rows with area "0" are dropped. | Follows from A7; affects only individual cases. |
 | I6 | A move that is rejected (infeasible or null move) is redrawn up to 20 times; after that, the iteration counts as used. | The document does not specify whether rejected moves count as an iteration. |
+| I7 | T0 and Tf are scaled with φ = mean travel time over **all pairs** of the day's job locations / 18 min (`tau_avg`), not with `tau_bar` (3 nearest neighbors) as in line 272 of the pseudocode. | Ceschia et al. (Sec. 6.2, Table 1) rescale with the *average distance between patients*; the 18 min reference is that measure for the Kummer instances. `tau_bar` (≈ 5 min) made φ ≈ 0.28 and the temperatures about 4 times too low; with `tau_avg` (≈ 20 min on weekdays) φ ≈ 1.1. Test (`--max-iter 1 --runs 3`): objective −3.2 % with I = 10^5 and −1.1 % with I = 10^6. |
 
 ## First observations from the test run
 

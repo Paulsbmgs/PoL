@@ -1,0 +1,37 @@
+Subject: POL Project (APOIO Home Care) – Questions on data and modelling assumptions
+
+Dear Professor [Name],
+
+We are currently working on Challenge 1 (weekly planning of the APOIO home care service). Our approach has two stages: a MILP assigns morning/afternoon shifts to the 10 caregivers, and a simulated annealing algorithm then builds the daily routes (assignment, visit order, transport mode). While preparing the input data from "registos seniorbiz_anonimizado.xlsx", a few questions came up that we would like to clarify with you:
+
+1. Number of patients (72 vs. approx. 56)
+   The project description states that the service covers 72 patients. In the data (February to May), 77 different patients appear in total, but at no point were more than 65 active at the same time. In the last month (May), the patient base was very stable at about 56 regular patients per week.
+   Should we plan the week for 72 patients, as stated in the project description, or for the approx. 56 patients who were still active in the last month of the data? One option would be to use the approx. 56 patients as the base case and a larger patient set (about 70) as a high-demand scenario.
+
+2. Time windows and further patient data
+   The project description says that "each patient must receive services within a specified time window", and Slide 6 mentions that the APOIO application manages "service requirements, time constraints, and last-minute changes". The Excel file we received, however, only contains the patient number, area, date, arrival, departure, total time and caregiver. For now, we derive the time windows from the observed arrival times (median arrival ± 30 minutes).
+   a) Are the specified time windows per patient available (e.g. from the APOIO application), or are we expected to derive them from the data ourselves?
+   b) Does "within a time window" mean that the visit has to start within the window, or that the entire visit (start to end) has to be completed within it?
+   c) Is the patient classification from Slide 3 (autonomous, semi-dependent, dependent, bedridden) or the type of service per patient available? At the moment, we estimate whether a visit needs two caregivers from how often two caregivers were recorded for the same visit.
+
+3. Patient addresses and the map on Slide 3 - "MEGI_POL_Project_2026_2027"
+   On slide 3 in the presentation there is a map with some markers shown. Are these the locations of the active patients? Are the underlying coordinates available?
+  
+4. Travel times
+   We currently calculate travel times from straight-line distances (detour factor 1.3, 25 km/h by car plus 5 minutes for parking, 4.5 km/h on foot). When we compare these with the gaps between consecutive visits in the data, the actual times between different areas are about 1.5 to 3 times longer than our estimates.
+   Is this simplified approach acceptable, or would you prefer that we use a routing service (e.g. OSRM or Google Maps) or travel times derived from the historical data?
+
+5. Transport modes and vehicles
+   The description mentions that caregivers can drive, walk, or drive, park and continue on foot. In our model, a vehicle stays with one caregiver for the whole shift, and within the same area the caregiver may walk instead of driving.
+   Is this a reasonable simplification? Can a vehicle be handed over between the morning and the afternoon shift? And is there a realistic value for the time needed to find a parking space?
+
+6. Very short visits in the data
+   About 60 of the planned weekly visits have a recorded duration of less than 10 minutes (minimum 3 minutes). Are these real services (e.g. meal deliveries for autonomous patients) that should be planned like regular visits, or should they be treated as data errors? If the service type per patient is available (see question 2c), this would probably answer the question directly.
+
+7. Scope of recommendations
+   With 10 caregivers and 4 vehicles, our current results show some understaffing in certain time slots. Are the resources (10 caregivers, 4 vehicles) fixed for the solution, or may we also present scenarios with changed resources (e.g. one additional caregiver, more vehicles, or shorter parking times) as recommendations to APOIO?
+
+Thank you very much for your time. We would be happy to discuss these points in the next session if that is easier.
+
+Kind regards,
+[Names]

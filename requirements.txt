@@ -1,0 +1,5 @@
+pandas>=1.5
+numpy>=1.23
+openpyxl>=3.0
+pulp>=2.7,<3
+gurobipy>=11  # optional, fuer --solver gurobi

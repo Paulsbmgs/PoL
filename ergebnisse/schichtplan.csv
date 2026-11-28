@@ -1,0 +1,11 @@
+,Mo,Di,Mi,Do,Fr,Sa,So
+Kraft 1,F,F,F,F,F,frei,frei
+Kraft 2,S,F,F,F,F,frei,frei
+Kraft 3,S,F,S,F,frei,S,frei
+Kraft 4,F,F,S,F,F,frei,frei
+Kraft 5,F,S,F,frei,F,F,frei
+Kraft 6,F,F,F,S,frei,F,frei
+Kraft 7,F,frei,F,S,S,frei,F
+Kraft 8,frei,S,S,F,F,frei,S
+Kraft 9,F,F,F,S,S,frei,frei
+Kraft 10,S,F,F,frei,S,frei,F

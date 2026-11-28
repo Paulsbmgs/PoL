@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# macOS
+.DS_Store
+
+# lokale Werkzeug-Einstellungen
+.claude/
+
+# OSM-Kartenkacheln, werden von data_visualization.py bei Bedarf neu geladen
+karte_cache/

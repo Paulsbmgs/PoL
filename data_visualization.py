@@ -3,6 +3,7 @@
 Usage (in the folder "PoL Code Test", after python main.py):
     python data_visualization.py                 # writes results/routes.html and opens it
     python data_visualization.py --dir results --no-open
+    also writes results/travel_matrix.html (travel times between all locations)
 
 Content: route plan per day as a Gantt chart (caregiver view and patient view; bar = visit,
 thin line = time window), daily KPIs from kpis.json, the weekly shift plan and a map
@@ -21,7 +22,8 @@ import webbrowser
 
 import pandas as pd
 
-from config import DAYS, SHIFTS
+from config import DAYS, SHIFTS, DataParams
+from step0_data import travel_matrices
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -350,6 +352,49 @@ planTable(); map(); show(cur);
 </script></body></html>"""
 
 
+def travel_matrix_html(resdir: str, prm: DataParams | None = None) -> str:
+    """Travel-time matrix between all locations (depot + patients) as an HTML table.
+
+    Above the diagonal: car time in bold (incl. parking; within the same area the shorter
+    of car and walking, A12). Below the diagonal: walking time. Both matrices are
+    symmetric (I1), so one triangle each is enough. Computed with the current config.py
+    from the coordinates in nodes.csv. Returns the path of the written file.
+    """
+    nodes = pd.read_csv(os.path.join(resdir, "nodes.csv"))
+    car, walk = travel_matrices(nodes, prm or DataParams())
+    labels = ["Depot" if p == 0 else f"P{p}" for p in nodes["patient"]]
+    areas = nodes["area"].tolist()
+    n = len(nodes)
+    head = "".join(f'<th title="{areas[j]}">{labels[j]}</th>' for j in range(n))
+    rows = []
+    for i in range(n):
+        cells = []
+        for j in range(n):
+            if i == j:
+                cells.append('<td class="d">–</td>')
+            elif j > i:
+                cells.append(f"<td><b>{car[i, j]}</b></td>")
+            else:
+                cells.append(f'<td class="w">{walk[i, j]}</td>')
+        rows.append(f'<tr><th title="{areas[i]}">{labels[i]}</th><td class="a">{areas[i]}</td>{"".join(cells)}</tr>')
+    html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Travel-time matrix</title><style>
+body{{font:12px system-ui,sans-serif;margin:16px;color:#222}}
+table{{border-collapse:collapse}} td,th{{border:1px solid #ddd;padding:2px 5px;text-align:right}}
+thead th{{position:sticky;top:0;background:#f4f4f4}} tbody th{{position:sticky;left:0;background:#f4f4f4}}
+td.d{{background:#eee;color:#999;text-align:center}} td.w{{color:#666}} td.a{{text-align:left;color:#666}}
+</style></head><body>
+<h2>Travel times in minutes ({n - 1} patients + depot)</h2>
+<p><b>Bold, above the diagonal: car</b> (incl. {(prm or DataParams()).park_time} min parking; within the same area
+the shorter of car and walking). Below the diagonal: walking. Row/column = from/to (matrices are symmetric).</p>
+<table><thead><tr><th></th><th>area</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>
+</body></html>"""
+    out = os.path.join(resdir, "travel_matrix.html")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(html)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description="render the results as HTML")
     ap.add_argument("--dir", default=os.path.join(HERE, "results"))
@@ -360,6 +405,7 @@ def main():
     with open(out, "w", encoding="utf-8") as f:
         f.write(TEMPLATE.replace("__DATA__", json.dumps(data, ensure_ascii=False)))
     print(f"written: {out}")
+    print(f"written: {travel_matrix_html(a.dir)}")
     if not a.no_open:
         webbrowser.open("file://" + out)
 

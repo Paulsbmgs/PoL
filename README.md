@@ -5,7 +5,7 @@ The files correspond to algorithms 0 to 3 in that document.
 
 | File | Content |
 | --- | --- |
-| `config.py` | all parameters, each with a reference to its assumption (A1 to A20, I1 to I7) |
+| `config.py` | all parameters, each with a reference to its assumption (A1 to A20, I1 to I9) |
 | `step0_data.py` | ALGORITHM 0: read the Excel file, build visits and jobs, random addresses, travel times, demand r[d,t] |
 | `step1_shifts.py` | ALGORITHM 1: MILP (Z1), (N1) to (N4) with PuLP |
 | `step2_sa.py` | Step 2: DECODE, INITIAL, RANDOM_MOVE (MP, SP, IRS, CM), multi-neighborhood SA |
@@ -52,7 +52,7 @@ The parameters are nested, from the outside to the inside:
 
 | Option | Default | What it controls |
 | --- | --- | --- |
-| `--max-iter` | 5 | Number of feedback rounds. Each round solves the shift plan (step 1) and the routes (step 2); afterwards the demand `r[d,t]` is increased by 1 in every critical slot (step 3). The loop stops early when there are no critical slots left. `1` = no feedback loop. |
+| `--max-iter` | 5 | Number of feedback rounds. Each round solves the shift plan (step 1) and the routes (step 2); afterwards the demand `r[d,t]` is increased by 1 in every critical slot (step 3). The loop stops early when there are no critical slots left. The output is the iteration with the **lowest total route cost f** (sum over the 7 days), not necessarily the last one. `1` = no feedback loop. |
 | `--runs` | 3 | Number of independent SA runs per day, each with a different seed. The cheapest solution is kept. More runs increase the chance of a good solution (Ceschia et al. use 10). |
 | `--iters` (I) | 100,000 | Length of one SA run, measured in moves (MovePatient, SwapPatients, InRouteSwap, ChangeMode). More iterations = more thorough search, longer runtime (A19 suggests 10^6). |
 | `--workers` | 1 | Number of processes. The 7 days are independent and can be computed in parallel. Only affects the runtime, not the result; more than 7 brings no benefit. |
@@ -68,11 +68,11 @@ Further options: `--beta` (buffer for the staffing demand, A18), `--solver auto|
 
 * `shift_plan.csv`: caregiver x day with M (morning shift), A (afternoon shift) or off
 * `routes.csv`: visits per day and caregiver in route order, with transport mode, time window, start, end, tardiness
-* `kpis.json`: understaffing U, history of the feedback loop, KPIs per day (travel time, tardiness, overtime, waiting time, utilization, cars)
-* `jobs.csv`, `demand_r_final.csv`, `nodes.csv`: intermediate results of step 0
+* `kpis.json`: selected iteration (`selected_iter`), understaffing U (against the raised demand of that iteration and `understaffing_U_original` against the original demand), history of the feedback loop (per iteration: U, U_original, critical slots, total cost), KPIs per day (travel time, tardiness, overtime, waiting time, utilization, cars)
+* `jobs.csv`, `nodes.csv`: intermediate results of step 0; `demand_r_final.csv`: demand r[d,t] used for the selected shift plan
 * `routes.html`: visualization, created by `data_visualization.py`
 
-## Additional implementation assumptions (I1 to I7)
+## Additional implementation assumptions (I1 to I9)
 
 The assumptions A1 to A20 from the document are marked in the code with the comment `// A..`. The following were added during implementation:
 
@@ -85,6 +85,8 @@ The assumptions A1 to A20 from the document are marked in the code with the comm
 | I5 | One job per (patient, weekday, time of day); several visits of the same patient in the same time-of-day slot on one day become one job. Rows with area "0" are dropped. | Follows from A7; affects only individual cases. |
 | I6 | A move that is rejected (infeasible or null move) is redrawn up to 20 times; after that, the iteration counts as used. | The document does not specify whether rejected moves count as an iteration. |
 | I7 | T0 and Tf are scaled with φ = mean travel time over **all pairs** of the day's job locations / 18 min (`tau_avg`), not with `tau_bar` (3 nearest neighbors) as in line 272 of the pseudocode. | Ceschia et al. (Sec. 6.2, Table 1) rescale with the *average distance between patients*; the 18 min reference is that measure for the Kummer instances. `tau_bar` (≈ 5 min) made φ ≈ 0.28 and the temperatures about 4 times too low; with `tau_avg` (≈ 20 min on weekdays) φ ≈ 1.1. Test (`--max-iter 1 --runs 3`): objective −3.2 % with I = 10^5 and −1.1 % with I = 10^6. |
+| I8 | Time window [a_j, b_j] covers the **whole visit**: a_j = 10th percentile of the observed arrival times, b_j = 90th percentile of the observed visit ends (arrival + duration), per (patient, weekday, slot), then relaxed to quarter hours (start rounded down, end rounded up, `tw_round = 15`) and clipped to 08:00 to 20:00 (instead of median ± 30 min for the start, A8). Tardiness = max(0, start + p_j − b_j); a caregiver is eligible if e_k ≤ b_j − p_j. Parameters `tw_low`, `tw_high`, `tw_round` in `config.py`. | The window follows the actual spread of past visits: regular patients get narrow windows, irregular ones wider windows. Quarter hours match how visits are usually agreed with patients. Width: median 90 min, range 30 to 240 min; slack b_j − a_j − p_j: median 62 min, at least 15 min. |
+| I9 | T0 and Tf are additionally multiplied by w1 / (1/3) (`ref_w1` in `config.py`). | Ceschia et al. tuned T0 = 6.11 and Tf = 0.13 for the travel weight w1 = 1/3. All cost differences Δf scale with the weights, so the temperature has to scale as well; otherwise e.g. w1 = 1/4 would make the search effectively 1/3 hotter. |
 
 ## First observations from the test run
 

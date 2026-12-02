@@ -40,8 +40,8 @@ class DayInstance:
         inst = cls(day, jobs, nurse_ids, e, l, (tau_car.tolist(), tau_walk.tolist()), V)
         m = len(nurse_ids)
         for j in jobs:
-            # A15: k is eligible for j if e_k <= b_j and a_j + p_j <= l_k
-            el = [k for k in range(m) if e[k] <= j.b and j.a + j.p <= l[k]]
+            # A15: k is eligible for j if e_k <= b_j - p_j (latest start) and a_j + p_j <= l_k
+            el = [k for k in range(m) if e[k] <= j.b - j.p and j.a + j.p <= l[k]]
             crit = len(el) < j.q
             if crit:                                     # INITIAL line 3: signal for step 3
                 el = list(range(m))
@@ -102,7 +102,7 @@ def decode(inst: DayInstance, Pi, Theta, mu, prm: SAParams, full: bool = False):
             pairs = ((c1, s1, d1, arr1),)
         for c, s, dd, arr in pairs:
             TT[c] += dd
-            td = s - jb.b
+            td = s + jb.p - jb.b                        # I8: visit must END by b_j
             if td > 0:
                 sum_t += td
                 if td > max_t:
@@ -237,6 +237,7 @@ def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose
     # A19: rescale T0, Tf like Ceschia et al. (Sec. 6.2): ratio of the mean pairwise travel time to that of
     # the Kummer training instances (ref_travel ~ 18 min); tau_bar (nearest neighbors) would underestimate it
     phi = inst.tau_avg / prm.ref_travel if inst.tau_avg > 0 else 1.0
+    phi *= prm.w1 / prm.ref_w1          # costs scale with w1, so T must scale too (I9)
     T0, Tf = phi * prm.T0, phi * prm.Tf
     I = prm.I
     levels = math.log(Tf / T0) / math.log(prm.alpha)

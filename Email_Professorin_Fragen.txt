@@ -2,16 +2,17 @@ Subject: POL Project (APOIO Home Care) – Questions on data and modelling assum
 
 Dear Professor [Name],
 
-We are currently working on Challenge 1 (weekly planning of the APOIO home care service). Our approach has two stages: a MILP assigns morning/afternoon shifts to the 10 caregivers, and a simulated annealing algorithm then builds the daily routes (assignment, visit order, transport mode). While preparing the input data from "registos seniorbiz_anonimizado.xlsx", a few questions came up that we would like to clarify with you:
+We are currently working on Challenge 1 (weekly planning of the APOIO home care service). 
+Our approach has two stages: a MILP assigns morning/afternoon shifts to the 10 caregivers, and a simulated annealing algorithm then builds the daily routes (assignment, visit order, transport mode). While preparing the input data from "registos seniorbiz_anonimizado.xlsx", a few questions came up that we would like to clarify with you:
 
 1. Number of patients (72 vs. approx. 56)
    The project description states that the service covers 72 patients. In the data (February to May), 77 different patients appear in total, but at no point were more than 65 active at the same time. In the last month (May), the patient base was very stable at about 56 regular patients per week.
    Should we plan the week for 72 patients, as stated in the project description, or for the approx. 56 patients who were still active in the last month of the data? One option would be to use the approx. 56 patients as the base case and a larger patient set (about 70) as a high-demand scenario.
 
 2. Time windows and further patient data
-   The project description says that "each patient must receive services within a specified time window", and Slide 6 mentions that the APOIO application manages "service requirements, time constraints, and last-minute changes". The Excel file we received, however, only contains the patient number, area, date, arrival, departure, total time and caregiver. For now, we derive the time windows from the observed arrival times (median arrival ± 30 minutes).
+   The project description says that "each patient must receive services within a specified time window", and Slide 6 mentions that the APOIO application manages "service requirements, time constraints, and last-minute changes". The Excel file we received, however, only contains the patient number, area, date, arrival, departure, total time and caregiver. For now, we derive the time windows from the observed visits (per patient, weekday and time of day: from the 10th percentile of the observed arrival times to the 90th percentile of the observed departure times, extended to full quarter hours, so that the entire visit lies within the window).
    a) Are the specified time windows per patient available (e.g. from the APOIO application), or are we expected to derive them from the data ourselves?
-   b) Does "within a time window" mean that the visit has to start within the window, or that the entire visit (start to end) has to be completed within it?
+   b) Does "within a time window" mean that the visit has to start within the window, or that the entire visit (start to end) has to be completed within it? We currently assume the latter.
    c) Is the patient classification from Slide 3 (autonomous, semi-dependent, dependent, bedridden) or the type of service per patient available? At the moment, we estimate whether a visit needs two caregivers from how often two caregivers were recorded for the same visit.
 
 3. Patient addresses and the map on Slide 3 - "MEGI_POL_Project_2026_2027"
@@ -28,7 +29,11 @@ We are currently working on Challenge 1 (weekly planning of the APOIO home care 
 6. Very short visits in the data
    About 60 of the planned weekly visits have a recorded duration of less than 10 minutes (minimum 3 minutes). Are these real services (e.g. meal deliveries for autonomous patients) that should be planned like regular visits, or should they be treated as data errors? If the service type per patient is available (see question 2c), this would probably answer the question directly.
 
-7. Scope of recommendations
+7. Working hours per caregiver
+   In our shift model, each caregiver works exactly 5 shifts of 8 hours per week (a 40-hour week). In the data, however, caregivers often worked more than 5 shifts per week; in total we count about 58 shifts per week instead of the 50 in our model.
+   Should we still assume a 40-hour week with 5 shifts per caregiver, or should the model allow more shifts per week (e.g. up to 6), as observed in the data? If more is allowed, is there a legal or contractual upper limit we should respect?
+
+8. Scope of recommendations
    With 10 caregivers and 4 vehicles, our current results show some understaffing in certain time slots. Are the resources (10 caregivers, 4 vehicles) fixed for the solution, or may we also present scenarios with changed resources (e.g. one additional caregiver, more vehicles, or shorter parking times) as recommendations to APOIO?
 
 Thank you very much for your time. We would be happy to discuss these points in the next session if that is easier.

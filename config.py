@@ -24,17 +24,19 @@ class DataParams:
     min_dur: int = 3               # duration outside [3, 120] is treated as an error // A9
     max_dur: int = 120
     fallback_dur: int = 28         # global median                                   // A9
-    visit_gap: int = 10            # rows with same (patient, date) within 10 min = one visit
+    visit_gap: int = 5            # rows with same (patient, date) within 10 min = one visit
     regular_freq: float = 0.5      # slot counts as regular from 50 % of the weekdays // A7
-    tw_half: int = 30              # time window = median +- 30 min                  // A8
+    tw_low: float = 0.1            # time window: from the 10th percentile of arrivals // A8, I8
+    tw_high: float = 0.9           #   to the 90th percentile of visit ends (whole visit inside)
+    tw_round: int = 15             # start rounded down, end rounded up to quarter hours // I8
     double_share: float = 0.5      # q = 2 from 50 % double visits                   // A10
     # time-of-day slots in minutes from 08:00: morning < 11:00, midday < 14:30, afternoon < 17:00, otherwise evening
     slot_bounds: tuple = (180, 390, 540)
     beta: float = 1.2              # buffer for staffing demand                      // A18
-    park_time: int = 5             # parking time per car trip                       // A12
+    park_time: int = 4             # parking time per car trip                       // A12
     # ---- I1: synthetic travel times instead of OSRM/Google Maps (see README)
     car_speed_kmh: float = 25.0    # average urban speed by car                      // I1
-    walk_speed_kmh: float = 4.5    # walking speed                                   // I1
+    walk_speed_kmh: float = 4.8    # walking speed                                   // I1
     detour: float = 1.3            # detour factor straight line -> road             // I1
     addr_radius_km: float = 0.6    # spread of random addresses around the area center // A11, I2
     seed: int = 42                 # makes the random addresses reproducible
@@ -59,10 +61,10 @@ class ShiftParams:
 class SAParams:
     """Step 2, Ceschia et al. (2024) Table 3 plus adjustments."""
     V: int = 4                     # vehicles                                        // A13
-    w1: float = 1 / 3              # travel time                                     // A16
-    w2: float = 1 / 3              # total tardiness
-    w3: float = 1 / 3              # max. tardiness
-    w4: float = 1.0                # overtime (to be calibrated)
+    w1: float = 1 / 4              # travel time                                     // A16
+    w2: float = 1 / 4              # total tardiness
+    w3: float = 1 / 4              # max. tardiness
+    w4: float = 1 / 4              # overtime (to be calibrated)
     T0: float = 6.11
     Tf: float = 0.13
     alpha: float = 0.9863
@@ -72,6 +74,7 @@ class SAParams:
     sigma_CM: float = 0.04         # new neighborhood ChangeMode                     // A20
     I: int = 100_000               # A19 states 10^6; default is smaller here for quick test runs (I3)
     ref_travel: float = 18.0       # mean pairwise travel time of the Kummer instances, for scaling T // A19
+    ref_w1: float = 1 / 3          # travel weight T0/Tf were tuned for (Ceschia); T is scaled by w1/ref_w1 // I9
     initial_sorted: bool = False   # initial permutation random (Ceschia) or sorted by a[j]
 
 

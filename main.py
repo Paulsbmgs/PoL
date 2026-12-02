@@ -20,7 +20,7 @@ import pandas as pd
 
 from config import DAYS, SHIFTS, SLOT_LEN, Params
 from step0_data import jobs_frame, prepare, slots_overlapping
-from step1_shifts import solve_shifts
+from step1_shifts import coverage, solve_shifts
 from step2_sa import CAR, DayInstance, simulated_annealing
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -75,10 +75,18 @@ def critical_slots(insts, results, plan, prm: Params):
     return crit
 
 
-def write_outputs(outdir, prep, plan, insts, results, history, prm):
+def understaffing(plan, r) -> float:
+    """Understaffing of a shift plan measured against demand r (comparable across iterations)."""
+    cov = coverage()
+    staff = np.array([[sum(cov[s, t] for s in plan.shift_of[d].values()) for t in range(r.shape[1])]
+                      for d in range(7)])
+    return float(np.maximum(0, r - staff).sum())
+
+
+def write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, selected):
     os.makedirs(outdir, exist_ok=True)
     jobs_frame(prep).to_csv(os.path.join(outdir, "jobs.csv"), index=False)
-    pd.DataFrame(prep.r, index=DAYS).to_csv(os.path.join(outdir, "demand_r_final.csv"))
+    pd.DataFrame(r_used, index=DAYS).to_csv(os.path.join(outdir, "demand_r_final.csv"))
     prep.nodes.to_csv(os.path.join(outdir, "nodes.csv"), index=False)
 
     # shift plan caregiver x day
@@ -111,7 +119,9 @@ def write_outputs(outdir, prep, plan, insts, results, history, prm):
     pd.DataFrame(rows).to_csv(os.path.join(outdir, "routes.csv"), index=False)
 
     summary = {
+        "selected_iter": selected,
         "understaffing_U": plan.U,
+        "understaffing_U_original": history[selected - 1]["U_original"],
         "shift_model_status": plan.status,
         "solver": plan.solver,
         "shift_model_log": plan.log,
@@ -139,6 +149,8 @@ def main(xlsx=DEFAULT_XLSX, prm: Params | None = None, outdir=os.path.join(HERE,
     print(f"  tau_bar = {prep.tau_bar:.1f} min")
 
     history = []
+    r0 = prep.r.copy()                      # original demand, to compare U across iterations
+    best = None                             # (total cost, it, plan, insts, results, r used)
     for it in range(1, prm.main.max_iter + 1):
         print(f"\nIteration {it}")
         plan = solve_shifts(prep.r, prm.shift)                                         # step 1
@@ -151,8 +163,13 @@ def main(xlsx=DEFAULT_XLSX, prm: Params | None = None, outdir=os.path.join(HERE,
                   f"tard.sum={k.get('tard_sum', 0):5.0f}  tard.max={k.get('tard_max', 0):4.0f}  "
                   f"OT={k.get('OT_total', 0):4.0f}  critical={k.get('n_critical', 0)}")
         crit = critical_slots(insts, results, plan, prm)                               # step 3
-        history.append({"iter": it, "U": plan.U, "critical_slots": len(crit),
+        total = sum(results[d].cost for d in range(7))
+        history.append({"iter": it, "U": plan.U, "U_original": understaffing(plan, r0),
+                        "critical_slots": len(crit), "cost_total": total,
                         "cost": {DAYS[d]: results[d].cost for d in range(7)}})
+        print(f"  total f = {total:.1f}, U against original demand = {history[-1]['U_original']:.0f}")
+        if best is None or total < best[0]:                # keep the iteration with the cheapest routes
+            best = (total, it, plan, insts, results, prep.r.copy())
         if not crit:
             print("  no critical slots, stopping")
             break
@@ -161,8 +178,10 @@ def main(xlsx=DEFAULT_XLSX, prm: Params | None = None, outdir=os.path.join(HERE,
                 prep.r[d, t] += 1
             print(f"  {len(crit)} critical slots, r[d,t] increased")
 
-    summary = write_outputs(outdir, prep, plan, insts, results, history, prm)
-    print(f"\nWeek: {summary['week']}")
+    _, sel, plan, insts, results, r_used = best
+    print(f"\nSelected iteration {sel} (lowest total f)")
+    summary = write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, sel)
+    print(f"Week: {summary['week']}")
     print(f"Results in {outdir}  ({time.time() - t0:.0f} s)")
     return prep, plan, results, summary
 

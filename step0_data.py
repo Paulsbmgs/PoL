@@ -41,7 +41,7 @@ class Job:
     slot: str         # morning | midday | afternoon | evening
     loc: int          # node index, depot = 0
     a: int            # earliest service start (min from 08:00)
-    b: int            # latest service start
+    b: int            # latest service end (whole visit inside [a, b], I8)
     p: int            # service duration
     q: int            # 1 or 2 caregivers
     dmin: int = 0
@@ -144,12 +144,17 @@ def build_jobs(visits: pd.DataFrame, prm: DataParams) -> tuple[list[Job], pd.Dat
         freq = grp["date"].nunique() / ndays[d]
         if freq < prm.regular_freq:                                          # A7
             continue
-        m = float(grp["arr"].median())
-        a = int(round(max(0, m - prm.tw_half)))                              # A8
-        b = int(round(min(HORIZON, m + prm.tw_half)))
-        a = min(a, b)
         dur = grp["dur"].dropna()
         p = int(round(dur.median())) if len(dur) else prm.fallback_dur       # A9
+        # A8, I8: window covers the whole visit: a = 10th percentile of the arrivals,
+        # b = 90th percentile of the visit ends (arrival + duration, median p if invalid)
+        ends = grp["arr"] + grp["dur"].fillna(p)
+        # relaxed to the previous / next quarter hour (I8); t = 0 is 08:00, so multiples of 15
+        r = prm.tw_round
+        a = max(0, int(math.floor(grp["arr"].quantile(prm.tw_low) / r)) * r)
+        b = min(HORIZON, int(math.ceil(ends.quantile(prm.tw_high) / r)) * r)
+        b = max(b, min(HORIZON, a + p))                                      # visit must fit
+        a = min(a, b - p)
         q = 2 if (grp["ncg"] >= 2).mean() >= prm.double_share else 1        # A10
         jobs.append(Job(len(jobs), int(i), int(d), g, loc_of[i], a, b, p, q, 0, 0, round(freq, 2)))
 
@@ -245,7 +250,7 @@ def staffing_demand(jobs_by_day, tau_bar, beta):
     for d, J in jobs_by_day.items():
         for j in J:
             w = j.q * (j.p + tau_bar)
-            ts = slots_overlapping(j.a, j.b + j.p)
+            ts = slots_overlapping(j.a, j.b)
             for t in ts:
                 load[d, t] += w / len(ts)
                 qmax[d, t] = max(qmax[d, t], j.q)

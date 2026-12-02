@@ -48,7 +48,8 @@ def solve_week(prep, plan, prm: Params, iteration: int):
     for d in range(7):
         K = plan.K[d]
         insts.append(DayInstance.build(d, prep.jobs[d], K, [plan.e[d][k] for k in K],
-                                       [plan.l[d][k] for k in K], prep.tau_car, prep.tau_walk, prm.sa.V))
+                                       [plan.l[d][k] for k in K], prep.tau_car, prep.tau_walk, prm.sa.V,
+                                       prep.tau_drive))
     tasks = [(inst, prm.sa, prm.main.runs, 1000 * iteration) for inst in insts]
     if prm.main.workers > 1:
         with ProcessPoolExecutor(prm.main.workers) as ex:
@@ -101,11 +102,13 @@ def write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, sele
         d, res = inst.day, results[inst.day]
         for k_loc, route in res.routes.items() if isinstance(res.routes, dict) else enumerate(res.routes):
             k = inst.nurse_ids[k_loc]
+            drv = res.ride[k_loc] if res.ride else -1
+            ride_with = inst.nurse_ids[drv] + 1 if drv >= 0 and route else None
             for pos, (j, s) in enumerate(route):
                 job = inst.jobs[j]
                 rows.append({
                     "day": DAYS[d], "caregiver": k + 1, "shift": plan.shift_of[d][k],
-                    "mode": "car" if res.mu[k_loc] == CAR else "walk", "pos": pos + 1,
+                    "mode": "car" if res.mu[k_loc] == CAR else "walk", "ride_with": ride_with, "pos": pos + 1,
                     "job": job.jid, "patient": job.patient, "slot": job.slot, "q": job.q,
                     "window": f"{hhmm(job.a)}-{hhmm(job.b)}", "start": hhmm(s),
                     "end": hhmm(s + job.p), "duration": job.p, "tardiness": res.tard.get((j, k_loc), 0.0),
@@ -115,8 +118,13 @@ def write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, sele
               for key, v in kp.items()}
         if "car_nurses" in kp:
             kp["car_nurses"] = [k + 1 for k in kp["car_nurses"]]
+        if "ride_with" in kp:                          # rider -> driver, 1-based like everywhere else
+            kp["ride_with"] = {str(int(a) + 1): b + 1 for a, b in res.kpi["ride_with"].items()}
         kpis[DAYS[d]] = kp
-    pd.DataFrame(rows).to_csv(os.path.join(outdir, "routes.csv"), index=False)
+    routes = pd.DataFrame(rows)
+    if "ride_with" in routes:
+        routes["ride_with"] = routes["ride_with"].astype("Int64")   # driver no., empty = no ride
+    routes.to_csv(os.path.join(outdir, "routes.csv"), index=False)
 
     summary = {
         "selected_iter": selected,
@@ -132,6 +140,7 @@ def write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, sele
             "tardiness_max": max(k.get("tard_max", 0) for k in kpis.values()),
             "overtime": sum(k.get("OT_total", 0) for k in kpis.values()),
             "critical_jobs": sum(k.get("n_critical", 0) for k in kpis.values()),
+            "walk_excess": sum(k.get("walk_excess", 0) for k in kpis.values()),
         },
         "days": kpis,
     }
@@ -193,7 +202,7 @@ if __name__ == "__main__":
     ap.add_argument("--iters", type=int, help="SA iterations I per run (A19: 10^6)")
     ap.add_argument("--runs", type=int, help="SA runs per day (Ceschia: 10)")
     ap.add_argument("--max-iter", type=int, help="feedback iterations (1 = none)")
-    ap.add_argument("--workers", type=int, help="processes for parallel days")
+    ap.add_argument("--workers", type=int, help="processes for parallel days (default: number of CPUs)")
     ap.add_argument("--beta", type=float, help="buffer for staffing demand (A18)")
     ap.add_argument("--solver", choices=["auto", "gurobi", "cbc", "highs"], help="MILP solver for step 1")
     ap.add_argument("--no-n4", action="store_true", help="disable the weekend constraint (N4)")

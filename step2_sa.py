@@ -1,9 +1,10 @@
 """Step 2: daily route planning with multi-neighborhood SA following Ceschia et al. (2024).
 
-Solution = (Pi, Theta, mu):
+Solution = (Pi, Theta, mu, ride):
   Pi    list of job indices 0..n-1 (global order)
   Theta list, Theta[j] = (c1,) or (c1, c2), entries are caregiver indices 0..m-1
   mu    list, mu[k] = 0 (car) or 1 (walk)
+  ride  list, ride[k] = driver of walker k (car sharing, I10) or -1
 Within a day, caregivers are numbered locally 0..m-1; nurse_ids maps them
 to the global number from step 1.
 """
@@ -34,10 +35,12 @@ class DayInstance:
     critical: list[bool] = field(default_factory=list)
     tau_bar: float = 0.0        # mean travel time to the 3 nearest neighbors (KPI, as in step 0)
     tau_avg: float = 0.0        # mean travel time over all pairs, used to scale the temperature (A19)
+    drive: list = field(default_factory=list)   # pure driving time without parking (I10)
 
     @classmethod
-    def build(cls, day, jobs, nurse_ids, e, l, tau_car, tau_walk, V):
+    def build(cls, day, jobs, nurse_ids, e, l, tau_car, tau_walk, V, tau_drive=None):
         inst = cls(day, jobs, nurse_ids, e, l, (tau_car.tolist(), tau_walk.tolist()), V)
+        inst.drive = (tau_drive if tau_drive is not None else tau_car).tolist()
         m = len(nurse_ids)
         for j in jobs:
             # A15: k is eligible for j if e_k <= b_j - p_j (latest start) and a_j + p_j <= l_k
@@ -64,10 +67,63 @@ class Result:
     kpi: dict
     tard: dict            # (job_idx, k) -> tardiness
     OT: list
+    ride: list = field(default_factory=list)
 
 
 # ----------------------------------------------------------------- 2a DECODE
-def decode(inst: DayInstance, Pi, Theta, mu, prm: SAParams, full: bool = False):
+def _drop_off(inst, Pi, Theta, ride, time, pos, TT, prm):
+    """I10, start of shift: each driver takes his riders from the depot to their first patient
+    (in the order of their first job in Pi), then starts his own route from the last drop point.
+    Riders without jobs stay at home. Returns {driver: [riders]}."""
+    first = {}
+    for i, j in enumerate(Pi):
+        for c in Theta[j]:
+            if c not in first:
+                first[c] = (i, inst.jobs[j].loc)
+    groups = {}
+    for r, d in enumerate(ride):
+        if d >= 0 and r in first:
+            groups.setdefault(d, []).append(r)
+    drive = inst.drive
+    for d, rs in groups.items():
+        rs.sort(key=lambda r: first[r][0])
+        t, p = inst.e[d], 0
+        for r in rs:
+            loc = first[r][1]
+            if loc != p:
+                t += drive[p][loc] + prm.drop_time
+                p = loc
+            TT[r] += t - inst.e[r]                     # time in the car
+            time[r], pos[r] = t, loc
+        TT[d] += t - inst.e[d]
+        time[d], pos[d] = t, p
+    return groups
+
+
+def _pick_up(inst, d, rs, time, pos, TT, ret, OT, prm):
+    """I10, end of shift: the driver collects his riders (in the order they finish, waiting if
+    needed) and drives everyone back to the depot. Sets ret, OT and travel time for the group."""
+    drive, car = inst.drive, inst.tau[CAR]
+    t, p = time[d], pos[d]
+    pick = {}
+    for r in sorted(rs, key=lambda r: time[r]):
+        if pos[r] != p:
+            t += drive[p][pos[r]] + prm.drop_time
+            TT[d] += drive[p][pos[r]] + prm.drop_time
+            p = pos[r]
+        t = max(t, time[r])                              # driver waits for the rider
+        pick[r] = t
+    back = car[p][0]
+    t += back
+    TT[d] += back
+    for k in [d] + rs:
+        if k != d:
+            TT[k] += t - pick[k]
+        ret[k] = t
+        OT[k] = max(0.0, t - inst.l[k])
+
+
+def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = False):
     """Scheduling procedure (FUNCTION DECODE). full=True additionally returns routes and KPIs."""
     jobs, tau = inst.jobs, inst.tau
     m = len(inst.e)
@@ -75,8 +131,11 @@ def decode(inst: DayInstance, Pi, Theta, mu, prm: SAParams, full: bool = False):
     pos = [0] * m
     TT = [0] * m
     tmat = [tau[mu[k]] for k in range(m)]
+    groups = _drop_off(inst, Pi, Theta, ride, time, pos, TT, prm) if any(r >= 0 for r in ride) else {}
     sum_t = 0.0
     max_t = 0.0
+    walk_ex = 0.0                                        # I11: walking minutes above max_walk
+    mw = prm.max_walk
     routes = [[] for _ in range(m)] if full else None
     tard = {} if full else None
     wait = [0.0] * m if full else None
@@ -102,6 +161,8 @@ def decode(inst: DayInstance, Pi, Theta, mu, prm: SAParams, full: bool = False):
             pairs = ((c1, s1, d1, arr1),)
         for c, s, dd, arr in pairs:
             TT[c] += dd
+            if dd > mw and mu[c] == WALK:
+                walk_ex += dd - mw
             td = s + jb.p - jb.b                        # I8: visit must END by b_j
             if td > 0:
                 sum_t += td
@@ -115,15 +176,23 @@ def decode(inst: DayInstance, Pi, Theta, mu, prm: SAParams, full: bool = False):
                 wait[c] += s - arr
     OT = [0.0] * m
     ret = [0.0] * m
+    in_group = set()
+    for d, rs in groups.items():                         # I10: shared return trip
+        _pick_up(inst, d, rs, time, pos, TT, ret, OT, prm)
+        in_group.update([d, *rs])
     for k in range(m):                                   # return trip to the depot
+        if k in in_group:
+            continue
         if pos[k] == 0 and time[k] == inst.e[k]:
             ret[k] = inst.e[k]                           # empty route
             continue
         back = tmat[k][pos[k]][0]
         TT[k] += back
+        if back > mw and mu[k] == WALK:
+            walk_ex += back - mw
         ret[k] = time[k] + back
         OT[k] = max(0.0, ret[k] - inst.l[k])
-    cost = prm.w1 * sum(TT) + prm.w2 * sum_t + prm.w3 * max_t + prm.w4 * sum(OT)
+    cost = prm.w1 * sum(TT) + prm.w2 * sum_t + prm.w3 * max_t + prm.w4 * sum(OT) + prm.w_walk * walk_ex
     if not full:
         return cost, None
     service = [sum(jobs[j].p for j, _ in routes[k]) for k in range(m)]
@@ -135,10 +204,12 @@ def decode(inst: DayInstance, Pi, Theta, mu, prm: SAParams, full: bool = False):
         "tard_sum": sum_t,
         "tard_max": max_t,
         "OT_total": sum(OT),
+        "walk_excess": walk_ex,
         "OT_per_nurse": {inst.nurse_ids[k]: OT[k] for k in range(m)},
         "wait_total": sum(wait),
         "util_per_nurse": {inst.nurse_ids[k]: (service[k] + TT[k]) / shift_len[k] for k in range(m)},
         "car_nurses": [inst.nurse_ids[k] for k in range(m) if mu[k] == CAR],
+        "ride_with": {inst.nurse_ids[r]: inst.nurse_ids[d] for d, rs in groups.items() for r in rs},
         "n_jobs": len(jobs),
         "n_nurses": m,
         "n_critical": sum(inst.critical),
@@ -158,7 +229,7 @@ def initial(inst: DayInstance, prm: SAParams, rng: random.Random):
     Theta = [tuple(rng.sample(inst.elig[j], inst.jobs[j].q)) for j in range(n)]
     cars = set(rng.sample(range(m), min(inst.V, m)))
     mu = [CAR if k in cars else WALK for k in range(m)]
-    return Pi, Theta, mu
+    return Pi, Theta, mu, [-1] * m                       # no car sharing at the start
 
 
 # ------------------------------------------------------------ 2c RANDOM_MOVE
@@ -168,7 +239,7 @@ def _route_of(inst, Pi, Theta, k):
 
 def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_tries: int = 20):
     """Returns a neighboring solution (new lists) and the name of the neighborhood."""
-    Pi, Theta, mu = sol
+    Pi, Theta, mu, ride = sol
     n, m = len(Pi), len(mu)
     jobs, elig = inst.jobs, inst.elig
     for _ in range(max_tries):
@@ -188,7 +259,7 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
             nPi[i1], nPi[i2] = j2, j1
             nTh = Theta[:]
             nTh[j1], nTh[j2] = t1, t2
-            return (nPi, nTh, mu), "SP"
+            return (nPi, nTh, mu, ride), "SP"
         if z < prm.sigma_SP + prm.sigma_IRS:                            # InRouteSwap
             k = rng.randrange(m)
             R = _route_of(inst, Pi, Theta, k)
@@ -198,7 +269,7 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
             nPi = Pi[:]
             ia, ib = nPi.index(ja), nPi.index(jb)
             nPi[ia], nPi[ib] = jb, ja
-            return (nPi, Theta, mu), "IRS"
+            return (nPi, Theta, mu, ride), "IRS"
         if z < prm.sigma_SP + prm.sigma_IRS + prm.sigma_CM and m > inst.V:   # ChangeMode (A20)
             cars = [k for k in range(m) if mu[k] == CAR]
             walks = [k for k in range(m) if mu[k] == WALK]
@@ -207,7 +278,25 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
             k1, k2 = rng.choice(cars), rng.choice(walks)
             nmu = mu[:]
             nmu[k1], nmu[k2] = WALK, CAR
-            return (Pi, Theta, nmu), "CM"
+            # I10: k2 now drives; riders of k1 move to k2 if same shift, otherwise walk
+            same = inst.e[k1] == inst.e[k2]
+            nride = [(k2 if same else -1) if d == k1 else d for d in ride]
+            nride[k2] = -1
+            return (Pi, Theta, nmu, nride), "CM"
+        z0 = prm.sigma_SP + prm.sigma_IRS + prm.sigma_CM
+        if z0 <= z < z0 + prm.sigma_AR:                                 # AssignRide (I10)
+            w = rng.randrange(m)
+            if mu[w] != WALK:
+                continue
+            opts = [d for d in range(m) if mu[d] == CAR and inst.e[d] == inst.e[w] and d != ride[w]
+                    and ride.count(d) < prm.ride_cap]
+            if ride[w] >= 0:
+                opts.append(-1)                                         # walk again
+            if not opts:
+                continue
+            nride = ride[:]
+            nride[w] = rng.choice(opts)
+            return (Pi, Theta, mu, nride), "AR"
         # MovePatient (main neighborhood)
         j = rng.randrange(n)
         i_new = rng.randrange(n)
@@ -223,7 +312,7 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
         nPi.insert(i_new, j)
         nTh = Theta[:]
         nTh[j] = th
-        return (nPi, nTh, mu), "MP"
+        return (nPi, nTh, mu, ride), "MP"
     return None, None
 
 
@@ -247,7 +336,7 @@ def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose
     f, _ = decode(inst, *sol, prm)
     best, fbest = sol, f
     T, it = T0, 0
-    stats = {"MP": [0, 0], "SP": [0, 0], "IRS": [0, 0], "CM": [0, 0]}
+    stats = {"MP": [0, 0], "SP": [0, 0], "IRS": [0, 0], "CM": [0, 0], "AR": [0, 0]}
     while it < I:
         sampled = accepted = 0
         while sampled < Ns and accepted < prm.rho * Ns and it < I:     # Cut-off
@@ -272,4 +361,4 @@ def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose
             print(f"  it={it:>8} T={T:7.3f} f={f:9.2f} best={fbest:9.2f}")
     cost, det = decode(inst, *best, prm, full=True)
     det["kpi"]["moves"] = stats
-    return Result(cost, best[0], best[1], best[2], det["routes"], det["kpi"], det["tard"], det["OT"])
+    return Result(cost, best[0], best[1], best[2], det["routes"], det["kpi"], det["tard"], det["OT"], best[3])

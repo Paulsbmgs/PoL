@@ -5,10 +5,10 @@ The files correspond to algorithms 0 to 3 in that document.
 
 | File | Content |
 | --- | --- |
-| `config.py` | all parameters, each with a reference to its assumption (A1 to A20, I1 to I9) |
+| `config.py` | all parameters, each with a reference to its assumption (A1 to A20, I1 to I11) |
 | `step0_data.py` | ALGORITHM 0: read the Excel file, build visits and jobs, random addresses, travel times, demand r[d,t] |
 | `step1_shifts.py` | ALGORITHM 1: MILP (Z1), (N1) to (N4) with PuLP |
-| `step2_sa.py` | Step 2: DECODE, INITIAL, RANDOM_MOVE (MP, SP, IRS, CM), multi-neighborhood SA |
+| `step2_sa.py` | Step 2: DECODE, INITIAL, RANDOM_MOVE (MP, SP, IRS, CM, AR), multi-neighborhood SA, car sharing |
 | `main.py` | ALGORITHM 3: overall procedure with feedback loop, output to `results/` |
 | `data_visualization.py` | creates `results/routes.html`: Gantt chart per day (caregiver view / patient view), shift plan, map of patient locations on OpenStreetMap |
 
@@ -34,7 +34,7 @@ Python 3.9 or newer. Important: `pulp<3`, because PuLP 4 no longer ships the CBC
 
 ```bash
 python main.py                                   # quick test run, approx. 1 to 3 minutes
-python main.py --iters 1000000 --runs 10 --workers 4   # settings according to A19 and Ceschia
+python main.py --iters 1000000 --runs 10        # settings according to A19 and Ceschia
 python main.py --max-iter 1                      # without feedback loop
 python data_visualization.py                     # HTML visualization of the results
 ```
@@ -55,7 +55,7 @@ The parameters are nested, from the outside to the inside:
 | `--max-iter` | 5 | Number of feedback rounds. Each round solves the shift plan (step 1) and the routes (step 2); afterwards the demand `r[d,t]` is increased by 1 in every critical slot (step 3). The loop stops early when there are no critical slots left. The output is the iteration with the **lowest total route cost f** (sum over the 7 days), not necessarily the last one. `1` = no feedback loop. |
 | `--runs` | 3 | Number of independent SA runs per day, each with a different seed. The cheapest solution is kept. More runs increase the chance of a good solution (Ceschia et al. use 10). |
 | `--iters` (I) | 100,000 | Length of one SA run, measured in moves (MovePatient, SwapPatients, InRouteSwap, ChangeMode). More iterations = more thorough search, longer runtime (A19 suggests 10^6). |
-| `--workers` | 1 | Number of processes. The 7 days are independent and can be computed in parallel. Only affects the runtime, not the result; more than 7 brings no benefit. |
+| `--workers` | number of logical CPUs (`os.cpu_count()`) | Number of processes. The 7 days are independent and can be computed in parallel. Only affects the runtime, not the result; more than 7 brings no benefit. |
 
 Worst-case effort: `max-iter × 7 days × runs × I` SA moves, with the defaults 5 × 7 × 3 × 100,000 ≈ 10.5 million.
 `I` and `runs` improve the routes for a given shift plan, `max-iter` improves the interplay between shift plan and routes.
@@ -67,12 +67,12 @@ Further options: `--beta` (buffer for the staffing demand, A18), `--solver auto|
 ## Output in `results/`
 
 * `shift_plan.csv`: caregiver x day with M (morning shift), A (afternoon shift) or off
-* `routes.csv`: visits per day and caregiver in route order, with transport mode, time window, start, end, tardiness
+* `routes.csv`: visits per day and caregiver in route order, with transport mode, `ride_with` (driver who drops off and picks up this walker, I10), time window, start, end, tardiness
 * `kpis.json`: selected iteration (`selected_iter`), understaffing U (against the raised demand of that iteration and `understaffing_U_original` against the original demand), history of the feedback loop (per iteration: U, U_original, critical slots, total cost), KPIs per day (travel time, tardiness, overtime, waiting time, utilization, cars)
 * `jobs.csv`, `nodes.csv`: intermediate results of step 0; `demand_r_final.csv`: demand r[d,t] used for the selected shift plan
 * `routes.html`: visualization, created by `data_visualization.py`
 
-## Additional implementation assumptions (I1 to I9)
+## Additional implementation assumptions (I1 to I11)
 
 The assumptions A1 to A20 from the document are marked in the code with the comment `// A..`. The following were added during implementation:
 
@@ -87,6 +87,8 @@ The assumptions A1 to A20 from the document are marked in the code with the comm
 | I7 | T0 and Tf are scaled with φ = mean travel time over **all pairs** of the day's job locations / 18 min (`tau_avg`), not with `tau_bar` (3 nearest neighbors) as in line 272 of the pseudocode. | Ceschia et al. (Sec. 6.2, Table 1) rescale with the *average distance between patients*; the 18 min reference is that measure for the Kummer instances. `tau_bar` (≈ 5 min) made φ ≈ 0.28 and the temperatures about 4 times too low; with `tau_avg` (≈ 20 min on weekdays) φ ≈ 1.1. Test (`--max-iter 1 --runs 3`): objective −3.2 % with I = 10^5 and −1.1 % with I = 10^6. |
 | I8 | Time window [a_j, b_j] covers the **whole visit**: a_j = 10th percentile of the observed arrival times, b_j = 90th percentile of the observed visit ends (arrival + duration), per (patient, weekday, slot), then relaxed to quarter hours (start rounded down, end rounded up, `tw_round = 15`) and clipped to 08:00 to 20:00 (instead of median ± 30 min for the start, A8). Tardiness = max(0, start + p_j − b_j); a caregiver is eligible if e_k ≤ b_j − p_j. Parameters `tw_low`, `tw_high`, `tw_round` in `config.py`. | The window follows the actual spread of past visits: regular patients get narrow windows, irregular ones wider windows. Quarter hours match how visits are usually agreed with patients. Width: median 90 min, range 30 to 240 min; slack b_j − a_j − p_j: median 62 min, at least 15 min. |
 | I9 | T0 and Tf are additionally multiplied by w1 / (1/3) (`ref_w1` in `config.py`). | Ceschia et al. tuned T0 = 6.11 and Tf = 0.13 for the travel weight w1 = 1/3. All cost differences Δf scale with the weights, so the temperature has to scale as well; otherwise e.g. w1 = 1/4 would make the search effectively 1/3 hotter. |
+| I10 | **Car sharing (drop-off and pick-up):** a car driver can take up to `ride_cap = 3` walkers of the **same shift**. At the start of the shift he drives them from the depot to their first patient (in the order of their first job), then starts his own route from the last drop point. After his last visit he collects them (in the order they finish, waiting if necessary) and drives everyone back to the depot. Stops need `drop_time = 1` min and no parking (pure driving time `tau_drive`). In between, riders walk. New neighborhood AssignRide (`sigma_AR = 0.04`): assign a walker to a driver or remove the ride; ChangeMode hands the riders to the new driver if he works the same shift. The driver's detour and the riders' time in the car count as travel time; waiting for the pick-up can cause overtime. `sigma_AR = 0` disables car sharing. | Asked for as an extension; rides only at the start and end of a shift keep the synchronization simple (rides during the shift, i.e. transfers, would couple routes like double visits and are left as an outlook). Test (`--max-iter 1 --runs 3`): objective −8.8 %, travel time 3,209 → 2,902 min/week, overtime 42 → 38, tardiness 57 → 64 min; about 16 rides per week, none at the weekend (≤ 4 caregivers, everyone has a car). |
+| I11 | **Maximum walking time per leg:** `max_walk = 20` min. Every walking minute above it adds `w_walk = 10` to the objective (soft constraint; at w1 = 1/4 one minute above the limit costs as much as 40 travel minutes). Applies to all legs of walkers, including the way from and to the depot unless they ride (I10). Reported as `walk_excess` in `kpis.json`. | Without the limit, car sharing produced walks of up to 27 min between areas. A penalty instead of a hard constraint keeps the SA able to move through infeasible intermediate solutions. Test: `walk_excess` = 0, longest walk 18 min, travel time 2,902 → 2,925 min/week. |
 
 ## First observations from the test run
 

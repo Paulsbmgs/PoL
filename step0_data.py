@@ -59,6 +59,7 @@ class Prepared:
     tau_bar: float
     nodes: pd.DataFrame          # nodes with patient, area, lat, lon
     visits: pd.DataFrame         # constructed visits (for benchmark / plots)
+    tau_drive: np.ndarray | None = None  # pure driving time without parking (car sharing, I10)
 
 
 # ------------------------------------------------------------------ Reading
@@ -208,6 +209,15 @@ def travel_matrices(nodes: pd.DataFrame, prm: DataParams) -> tuple[np.ndarray, n
     return car.astype(np.int32), walk.astype(np.int32)
 
 
+def drive_matrix(nodes: pd.DataFrame, prm: DataParams) -> np.ndarray:
+    """Pure driving time without parking (I10: dropping off / picking up a passenger needs no parking)."""
+    la, lo = nodes["lat"].to_numpy(), nodes["lon"].to_numpy()
+    dist = _haversine_km(la[:, None], lo[:, None], la[None, :], lo[None, :]) * prm.detour
+    drive = np.ceil(dist / prm.car_speed_kmh * 60)
+    np.fill_diagonal(drive, 0)
+    return drive.astype(np.int32)
+
+
 def mean_nn_travel(locs, tau_car, tau_walk, car_share: float, k: int = 3) -> float:
     """Line 22: mean travel time to the k nearest neighbors, mode mix car_share."""
     locs = sorted(set(locs))
@@ -272,7 +282,7 @@ def prepare(xlsx_path: str, prm: DataParams, n_nurses: int = 10, V: int = 4,
     tau_bar = mean_nn_travel([j.loc for j in jobs], tau_car, tau_walk, car_share)
     by_day = {d: [j for j in jobs if j.day == d] for d in range(7)}
     r, load = staffing_demand(by_day, tau_bar, prm.beta)
-    return Prepared(by_day, tau_car, tau_walk, r, load, tau_bar, nodes, visits)
+    return Prepared(by_day, tau_car, tau_walk, r, load, tau_bar, nodes, visits, drive_matrix(nodes, prm))
 
 
 def jobs_frame(prep: Prepared) -> pd.DataFrame:

@@ -80,6 +80,7 @@ def load(resdir: str) -> dict:
             "a": to_min(a), "b": to_min(b), "s": to_min(r.start), "e": to_min(r.end),
             "window": r.window, "start": r.start, "end": r.end,
             "duration": int(r.duration), "tard": float(r.tardiness),
+            "ride": int(r.ride_with) if "ride_with" in tours and pd.notna(r.ride_with) else None,
         })
     nodes = pd.read_csv(os.path.join(resdir, "nodes.csv"))
     areas = {str(p): a for p, a in zip(nodes["patient"], nodes["area"])}
@@ -191,7 +192,7 @@ function gantt(day){
   D.plan.rows.forEach((r,i)=>{const k=i+1; if(D.plan.cells[i][pIdx]!=="off" && !nurses.includes(k)) nurses.push(k)});
   nurses.sort((a,b)=>a-b);
   const t0 = 480, t1 = Math.max(1200, ...jobs.map(j=>Math.ceil(j.e/60)*60));
-  const L=96, R=16, T=24, rowH=38, w=Math.max(700,$("gantt").clientWidth||1100);
+  const L=jobs.some(j=>j.ride)?170:96, R=16, T=24, rowH=38, w=Math.max(700,$("gantt").clientWidth||1100);  // wider labels for "rides with"
   const h = T + nurses.length*rowH + 8;
   const x = m => L + (m-t0)/(t1-t0)*(w-L-R);
   let s = `<svg width="${w}" height="${h}" role="img" aria-label="Route plan ${day}">`;
@@ -201,9 +202,9 @@ function gantt(day){
   }
   nurses.forEach((k,i)=>{
     const y = T + i*rowH, sh = D.plan.cells[k-1]?.[pIdx];
-    const mode = (jobs.find(j=>j.caregiver===k)||{}).mode;
+    const mode = (jobs.find(j=>j.caregiver===k)||{}).mode, rw = (jobs.find(j=>j.caregiver===k)||{}).ride;
     s+=`<text class="row-label" x="8" y="${y+rowH/2-2}">Caregiver ${k}</text>`+
-       `<text x="8" y="${y+rowH/2+12}">${sh||""}${mode?(mode==="car"?" · car":" · on foot"):""}</text>`;
+       `<text x="8" y="${y+rowH/2+12}">${sh||""}${mode?(mode==="car"?" · car":" · on foot"):""}${rw?` · rides with ${rw}`:""}</text>`;
     if(D.shifts[sh]){const [a,b]=D.shifts[sh];
       s+=`<rect x="${x(a)}" y="${y+3}" width="${x(b)-x(a)}" height="${rowH-6}" rx="4" fill="var(--shift)"/>`;}
   });

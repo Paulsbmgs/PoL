@@ -7,6 +7,7 @@ and are collected in README.md.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 
 
@@ -72,6 +73,14 @@ class SAParams:
     sigma_SP: float = 0.04
     sigma_IRS: float = 0.04
     sigma_CM: float = 0.04         # new neighborhood ChangeMode                     // A20
+    # ---- car sharing (I10): a driver drops walkers of the same shift at their first patient
+    #      at the start of the shift and picks them up after their last patient
+    sigma_AR: float = 0.04         # new neighborhood AssignRide; 0 disables car sharing // I10
+    ride_cap: int = 3              # passengers per car (4 seats)                     // I10
+    drop_time: int = 1             # minutes per stop to drop off / pick up (no parking) // I10
+    # ---- maximum walking time per leg (I11): every minute above max_walk costs w_walk
+    max_walk: int = 20             # max. walking time per leg in minutes            // I11
+    w_walk: float = 10.0           # penalty per minute above max_walk (= 40 travel minutes at w1 = 1/4) // I11
     I: int = 100_000               # A19 states 10^6; default is smaller here for quick test runs (I3)
     ref_travel: float = 18.0       # mean pairwise travel time of the Kummer instances, for scaling T // A19
     ref_w1: float = 1 / 3          # travel weight T0/Tf were tuned for (Ceschia); T is scaled by w1/ref_w1 // I9
@@ -85,7 +94,7 @@ class MainParams:
     theta_OT: float = 30.0         # overtime per caregiver in min
     max_iter: int = 5              # 1 = purely sequential procedure
     runs: int = 3                  # SA runs per day (Ceschia: 10)
-    workers: int = 1               # >1 = days in parallel with multiprocessing
+    workers: int = os.cpu_count() or 1   # processes for parallel days (logical CPUs); 1 = sequential
 
 
 @dataclass

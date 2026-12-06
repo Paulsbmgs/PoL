@@ -25,7 +25,7 @@ class DataParams:
     min_dur: int = 3               # duration outside [3, 120] is treated as an error // A9
     max_dur: int = 120
     fallback_dur: int = 28         # global median                                   // A9
-    visit_gap: int = 5            # rows with same (patient, date) within 10 min = one visit
+    visit_gap: int = 5             # rows with same (patient, date) within 10 min = one visit
     regular_freq: float = 0.5      # slot counts as regular from 50 % of the weekdays // A7
     tw_low: float = 0.1            # time window: from the 10th percentile of arrivals // A8, I8
     tw_high: float = 0.9           #   to the 90th percentile of visit ends (whole visit inside)
@@ -81,6 +81,14 @@ class SAParams:
     # ---- maximum walking time per leg (I11): every minute above max_walk costs w_walk
     max_walk: int = 20             # max. walking time per leg in minutes            // I11
     w_walk: float = 10.0           # penalty per minute above max_walk (= 40 travel minutes at w1 = 1/4) // I11
+    # ---- waiting time (I12): idle minutes within a route (early arrival, waiting for the partner
+    #      of a double visit or for the car-sharing pick-up); idle time after the last visit is free
+    w_wait: float = 1 / 8          # weight per waiting minute (half of w1); 0 disables     // I12
+    # ---- continuity of care (I13): pass 1 solves the week as usual, its cont_pool caregivers with the
+    #      most visits per patient form the patient's core team; pass 2 penalizes visits by anyone else
+    w_cont: float = 2.0            # penalty per visit by a non-core caregiver (= 8 travel min); 0 disables // I13
+    cont_pool: int = 3             # core team size per patient                       // I13
+    cont_t0: float = 0.3           # pass 2 starts from the pass-1 solution at cont_t0 * T0 // I13
     I: int = 100_000               # A19 states 10^6; default is smaller here for quick test runs (I3)
     ref_travel: float = 18.0       # mean pairwise travel time of the Kummer instances, for scaling T // A19
     ref_w1: float = 1 / 3          # travel weight T0/Tf were tuned for (Ceschia); T is scaled by w1/ref_w1 // I9

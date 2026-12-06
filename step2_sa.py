@@ -36,6 +36,7 @@ class DayInstance:
     tau_bar: float = 0.0        # mean travel time to the 3 nearest neighbors (KPI, as in step 0)
     tau_avg: float = 0.0        # mean travel time over all pairs, used to scale the temperature (A19)
     drive: list = field(default_factory=list)   # pure driving time without parking (I10)
+    pref: list = field(default_factory=list)    # I13: per job the local caregivers of the patient's core team
 
     @classmethod
     def build(cls, day, jobs, nurse_ids, e, l, tau_car, tau_walk, V, tau_drive=None):
@@ -55,6 +56,12 @@ class DayInstance:
         inst.tau_bar = mean_nn_travel(locs, tau_car, tau_walk, share)
         inst.tau_avg = mean_pair_travel(locs, tau_car, tau_walk, share)
         return inst
+
+    def set_pools(self, pools: dict):
+        """I13: pools = {patient: set of global caregiver ids}; empty dict disables the penalty."""
+        loc = {g: k for k, g in enumerate(self.nurse_ids)}
+        self.pref = [frozenset(loc[g] for g in pools.get(j.patient, ()) if g in loc) for j in self.jobs] \
+            if pools else []
 
 
 @dataclass
@@ -100,9 +107,10 @@ def _drop_off(inst, Pi, Theta, ride, time, pos, TT, prm):
     return groups
 
 
-def _pick_up(inst, d, rs, time, pos, TT, ret, OT, prm):
+def _pick_up(inst, d, rs, time, pos, TT, ret, OT, W, prm):
     """I10, end of shift: the driver collects his riders (in the order they finish, waiting if
-    needed) and drives everyone back to the depot. Sets ret, OT and travel time for the group."""
+    needed) and drives everyone back to the depot. Sets ret, OT and travel time for the group;
+    adds the waiting time of driver and riders to W (I12)."""
     drive, car = inst.drive, inst.tau[CAR]
     t, p = time[d], pos[d]
     pick = {}
@@ -111,7 +119,11 @@ def _pick_up(inst, d, rs, time, pos, TT, ret, OT, prm):
             t += drive[p][pos[r]] + prm.drop_time
             TT[d] += drive[p][pos[r]] + prm.drop_time
             p = pos[r]
-        t = max(t, time[r])                              # driver waits for the rider
+        if time[r] > t:                                  # driver waits for the rider
+            W[d] += time[r] - t
+            t = time[r]
+        else:                                            # rider waits for the driver
+            W[r] += t - time[r]
         pick[r] = t
     back = car[p][0]
     t += back
@@ -136,9 +148,11 @@ def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = F
     max_t = 0.0
     walk_ex = 0.0                                        # I11: walking minutes above max_walk
     mw = prm.max_walk
+    wait = [0.0] * m                                     # I12: idle time within the route
+    pref = inst.pref                                     # I13: core team per job (empty = disabled)
+    foreign = 0
     routes = [[] for _ in range(m)] if full else None
     tard = {} if full else None
-    wait = [0.0] * m if full else None
     for j in Pi:
         jb = jobs[j]
         th = Theta[j]
@@ -160,6 +174,8 @@ def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = F
         else:
             pairs = ((c1, s1, d1, arr1),)
         for c, s, dd, arr in pairs:
+            if pref and c not in pref[j]:
+                foreign += 1                            # I13: visit by a non-core caregiver
             TT[c] += dd
             if dd > mw and mu[c] == WALK:
                 walk_ex += dd - mw
@@ -170,15 +186,16 @@ def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = F
                     max_t = td
             time[c] = s + jb.p
             pos[c] = loc
+            if s > arr:
+                wait[c] += s - arr                      # I12: early arrival or waiting for the partner
             if full:
                 routes[c].append((j, s))
                 tard[(j, c)] = max(0.0, td)
-                wait[c] += s - arr
     OT = [0.0] * m
     ret = [0.0] * m
     in_group = set()
     for d, rs in groups.items():                         # I10: shared return trip
-        _pick_up(inst, d, rs, time, pos, TT, ret, OT, prm)
+        _pick_up(inst, d, rs, time, pos, TT, ret, OT, wait, prm)
         in_group.update([d, *rs])
     for k in range(m):                                   # return trip to the depot
         if k in in_group:
@@ -192,7 +209,9 @@ def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = F
             walk_ex += back - mw
         ret[k] = time[k] + back
         OT[k] = max(0.0, ret[k] - inst.l[k])
-    cost = prm.w1 * sum(TT) + prm.w2 * sum_t + prm.w3 * max_t + prm.w4 * sum(OT) + prm.w_walk * walk_ex
+    wait_sum = sum(wait)
+    cost = (prm.w1 * sum(TT) + prm.w2 * sum_t + prm.w3 * max_t + prm.w4 * sum(OT)
+            + prm.w_walk * walk_ex + prm.w_wait * wait_sum + prm.w_cont * foreign)
     if not full:
         return cost, None
     service = [sum(jobs[j].p for j, _ in routes[k]) for k in range(m)]
@@ -206,7 +225,10 @@ def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = F
         "OT_total": sum(OT),
         "walk_excess": walk_ex,
         "OT_per_nurse": {inst.nurse_ids[k]: OT[k] for k in range(m)},
-        "wait_total": sum(wait),
+        "wait_total": wait_sum,
+        "wait_per_nurse": {inst.nurse_ids[k]: wait[k] for k in range(m)},
+        "foreign_visits": foreign if pref else None,
+        "caregiver_visits": sum(jb.q for jb in jobs),
         "util_per_nurse": {inst.nurse_ids[k]: (service[k] + TT[k]) / shift_len[k] for k in range(m)},
         "car_nurses": [inst.nurse_ids[k] for k in range(m) if mu[k] == CAR],
         "ride_with": {inst.nurse_ids[r]: inst.nurse_ids[d] for d, rs in groups.items() for r in rs},
@@ -317,7 +339,9 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
 
 
 # --------------------------------------------------------------- 2d SA
-def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose: bool = False) -> Result:
+def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose: bool = False,
+                        init=None, t0_scale: float = 1.0) -> Result:
+    """init: start solution (Pi, Theta, mu, ride) instead of a random one; t0_scale scales T0 (I13 pass 2)."""
     rng = random.Random(seed)
     if not inst.jobs:
         return Result(0.0, [], [], [WALK] * len(inst.e), {}, {"cost": 0, "n_jobs": 0}, {}, [0.0] * len(inst.e))
@@ -327,12 +351,12 @@ def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose
     # the Kummer training instances (ref_travel ~ 18 min); tau_bar (nearest neighbors) would underestimate it
     phi = inst.tau_avg / prm.ref_travel if inst.tau_avg > 0 else 1.0
     phi *= prm.w1 / prm.ref_w1          # costs scale with w1, so T must scale too (I9)
-    T0, Tf = phi * prm.T0, phi * prm.Tf
+    T0, Tf = max(phi * prm.T0 * t0_scale, phi * prm.Tf * 1.01), phi * prm.Tf
     I = prm.I
     levels = math.log(Tf / T0) / math.log(prm.alpha)
     Ns = I / levels
 
-    sol = initial(inst, prm, rng)
+    sol = initial(inst, prm, rng) if init is None else init
     f, _ = decode(inst, *sol, prm)
     best, fbest = sol, f
     T, it = T0, 0
@@ -359,6 +383,12 @@ def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose
         Ns = (I - it) / L_rest
         if verbose and it % 50_000 < sampled:
             print(f"  it={it:>8} T={T:7.3f} f={f:9.2f} best={fbest:9.2f}")
-    cost, det = decode(inst, *best, prm, full=True)
-    det["kpi"]["moves"] = stats
-    return Result(cost, best[0], best[1], best[2], det["routes"], det["kpi"], det["tard"], det["OT"], best[3])
+    res = evaluate(inst, best, prm)
+    res.kpi["moves"] = stats
+    return res
+
+
+def evaluate(inst: DayInstance, sol, prm: SAParams) -> Result:
+    """Full decode of a solution (Pi, Theta, mu, ride) into a Result."""
+    cost, det = decode(inst, *sol, prm, full=True)
+    return Result(cost, sol[0], sol[1], sol[2], det["routes"], det["kpi"], det["tard"], det["OT"], sol[3])

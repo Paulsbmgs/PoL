@@ -176,12 +176,15 @@ const $ = id => document.getElementById(id);
 const hm = m => String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 const W = D.week;
 $("week").textContent = `Week: travel time ${Math.round(W.travel_time||0)} min · tardiness ${Math.round(W.tardiness_sum||0)} min `+
-  `(max ${Math.round(W.tardiness_max||0)}) · overtime ${Math.round(W.overtime||0)} min · understaffing U = ${D.U}`;
+  `(max ${Math.round(W.tardiness_max||0)}) · overtime ${Math.round(W.overtime||0)} min · waiting ${Math.round(W.waiting_time||0)} min`+
+  (W.caregivers_per_patient && W.caregivers_per_patient.mean != null ? ` · caregivers per patient ${W.caregivers_per_patient.mean} (max ${W.caregivers_per_patient.max})` : "")+
+  (W.core_team_share != null ? ` · core team visits ${Math.round(100*W.core_team_share)} %` : "")+
+  ` · understaffing U = ${D.U}`;
 
 function tiles(day){
   const k = D.kpis[day]||{};
   const items = [["visits",k.n_jobs],["caregivers",k.n_nurses],["travel time (min)",k.travel_total],
-    ["tardiness (min)",k.tard_sum],["max. tardiness",k.tard_max],["overtime (min)",k.OT_total],["cost f",k.cost]];
+    ["tardiness (min)",k.tard_sum],["max. tardiness",k.tard_max],["overtime (min)",k.OT_total],["waiting (min)",k.wait_total],["cost f",k.cost]];
   $("tiles").innerHTML = items.map(([l,v])=>`<div class="tile"><div class="v">${v==null?"–":Math.round(v)}</div><div class="l">${l}</div></div>`).join("");
 }
 
@@ -396,19 +399,25 @@ the shorter of car and walking). Below the diagonal: walking. Row/column = from/
     return out
 
 
+def render(resdir: str) -> list[str]:
+    """Writes routes.html and travel_matrix.html into resdir; also called by main.py."""
+    data = load(resdir)
+    out = os.path.join(resdir, "routes.html")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(TEMPLATE.replace("__DATA__", json.dumps(data, ensure_ascii=False)))
+    return [out, travel_matrix_html(resdir)]
+
+
 def main():
     ap = argparse.ArgumentParser(description="render the results as HTML")
     ap.add_argument("--dir", default=os.path.join(HERE, "results"))
     ap.add_argument("--no-open", action="store_true")
     a = ap.parse_args()
-    data = load(a.dir)
-    out = os.path.join(a.dir, "routes.html")
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(TEMPLATE.replace("__DATA__", json.dumps(data, ensure_ascii=False)))
-    print(f"written: {out}")
-    print(f"written: {travel_matrix_html(a.dir)}")
+    paths = render(a.dir)
+    for p in paths:
+        print(f"written: {p}")
     if not a.no_open:
-        webbrowser.open("file://" + out)
+        webbrowser.open("file://" + paths[0])
 
 
 if __name__ == "__main__":

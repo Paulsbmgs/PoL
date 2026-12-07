@@ -1,0 +1,2480 @@
+% ============================================================================
+%  Code-Dokumentation: APOIO SAD - Schicht- und Tourenplanung
+%  Kompilieren: pdflatex Code_Dokumentation.tex (zweimal, wegen Inhaltsverzeichnis)
+%  Die Code-Ausschnitte wurden automatisch aus dem Repository übernommen
+%  (Stand: Commit 63b2d82); die Zeilennummern entsprechen den Originaldateien.
+% ============================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[ngerman]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,left=1.8cm,right=1.8cm,top=2.2cm,bottom=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs,tabularx,array,longtable}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{bookmark}
+
+\graphicspath{{./}{../}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\setcounter{tocdepth}{2}
+\setcounter{secnumdepth}{3}
+
+% ---------------------------------------------------------------- Farben
+\definecolor{codebg}{HTML}{F7F7F5}
+\definecolor{codeframe}{HTML}{D6D6D0}
+\definecolor{codekw}{HTML}{1F4E9A}
+\definecolor{codestr}{HTML}{A0522D}
+\definecolor{codecom}{HTML}{5F7F5F}
+\definecolor{codenum}{HTML}{9A9A9A}
+\definecolor{taskbg}{HTML}{EAF2FB}
+\definecolor{taskframe}{HTML}{2F6DB5}
+\definecolor{notebg}{HTML}{FFF6E5}
+\definecolor{noteframe}{HTML}{D08A00}
+
+% ---------------------------------------------------------------- Listings
+\lstdefinestyle{py}{
+  language=Python,
+  basicstyle=\ttfamily\fontsize{8}{9.6}\selectfont,
+  keywordstyle=\color{codekw}\bfseries,
+  stringstyle=\color{codestr},
+  commentstyle=\color{codecom}\itshape,
+  numbers=left, numberstyle=\tiny\color{codenum}, numbersep=6pt, stepnumber=1,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{codeframe}, framesep=4pt, xleftmargin=16pt, framexleftmargin=16pt,
+  breaklines=true, breakatwhitespace=false,
+  postbreak=\mbox{\textcolor{codenum}{$\hookrightarrow$}\space},
+  showstringspaces=false, columns=fixed, keepspaces=true, tabsize=4,
+  upquote=true, captionpos=t, aboveskip=0.6em, belowskip=0.6em,
+  morekeywords={self,True,False,None,dataclass,field,classmethod,as,with,yield,lambda,nonlocal},
+  inputencoding=utf8, extendedchars=true,
+  literate={é}{{\'e}}1 {ä}{{\"a}}1 {ö}{{\"o}}1 {ü}{{\"u}}1 {Ä}{{\"A}}1 {Ö}{{\"O}}1 {Ü}{{\"U}}1 {ß}{{\ss}}1,
+}
+\lstset{style=py}
+% Titelzeile über jedem Code-Ausschnitt
+\newcommand{\codetitle}[3]{\textbf{\texttt{#1}}\ \ {\small Zeilen #2--#3}}
+
+% ---------------------------------------------------------------- Boxen
+\newtcolorbox{aufgabe}[1][]{enhanced,breakable,colback=taskbg,colframe=taskframe,
+  boxrule=0.6pt,left=6pt,right=6pt,top=4pt,bottom=4pt,arc=2pt,
+  title={Aufgabe#1},fonttitle=\bfseries\small,coltitle=white}
+\newtcolorbox{hinweis}[1][]{enhanced,breakable,colback=notebg,colframe=noteframe,
+  boxrule=0.6pt,left=6pt,right=6pt,top=4pt,bottom=4pt,arc=2pt,
+  title={Hinweis#1},fonttitle=\bfseries\small,coltitle=white}
+\newtcolorbox{modell}[1][]{enhanced,breakable,colback=white,colframe=black!60,
+  boxrule=0.6pt,left=6pt,right=6pt,top=4pt,bottom=4pt,arc=2pt,
+  title={#1},fonttitle=\bfseries\small,coltitle=white,colbacktitle=black!60}
+
+% ---------------------------------------------------------------- Makros
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\file}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\newcommand{\TT}{\mathit{TT}}
+\newcommand{\OT}{\mathit{OT}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small APOIO SAD -- Code-Dokumentation}
+\fancyhead[R]{\small\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\thepage}
+\setlength{\headheight}{14pt}
+
+% ============================================================================
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{3cm}
+  {\Huge\bfseries APOIO SAD\par}
+  \vspace{0.6cm}
+  {\LARGE Schicht- und Tourenplanung für den häuslichen Pflegedienst\par}
+  \vspace{1.2cm}
+  {\Large Vollständige Code-Dokumentation\par}
+  \vspace{0.4cm}
+  {\large (ohne Datenvisualisierung)\par}
+  \vfill
+  \begin{tabular}{ll}
+    Module:     & \file{config.py}, \file{step0_data.py}, \file{step1_shifts.py}, \file{step2_sa.py}, \file{main.py}\\
+    Sprache:    & Python $\geq$ 3.9 (pandas, NumPy, PuLP, optional Gurobi)\\
+    Code-Stand: & Commit \texttt{63b2d82}\\
+  \end{tabular}
+  \vspace{2cm}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+% ============================================================================
+\section{Überblick}
+% ============================================================================
+
+\subsection{Problemstellung}
+
+Der häusliche Pflegedienst (SAD) von APOIO betreut ältere Patientinnen und Patienten in den Gebieten
+Algés, Linda-a-Velha, Carnaxide, Outurela und Barronhos (Oeiras). Zehn Pflegekräfte sollen für eine
+Woche (Montag bis Sonntag, jeweils 08:00 bis 20:00 Uhr) eingeplant werden. Dabei sind zwei
+Entscheidungen zu treffen:
+
+\begin{enumerate}[nosep]
+  \item \textbf{Schichtplanung:} Welche Pflegekraft arbeitet an welchem Tag in welcher Schicht
+        (Frühschicht M 08:00--16:00 oder Spätschicht A 12:00--20:00)?
+  \item \textbf{Tourenplanung:} Welche Pflegekraft besucht an einem Tag welche Patientinnen und
+        Patienten, in welcher Reihenfolge, zu welcher Uhrzeit und mit welchem Verkehrsmittel (Auto oder zu Fuß)?
+\end{enumerate}
+
+Beide Entscheidungen werden in einem \textbf{zweistufigen Verfahren} getroffen, das über eine
+\textbf{Rückkopplungsschleife} verbunden ist. Das gesamte Programm wird mit \code{python main.py}
+gestartet.
+
+\subsection{Ablauf und Module}
+
+\begin{figure}[h]
+  \centering
+  \IfFileExists{schema_de.png}{\includegraphics[width=0.82\textwidth]{schema_de.png}}{%
+  \IfFileExists{../schema_de.png}{\includegraphics[width=0.82\textwidth]{../schema_de.png}}{%
+    \fbox{\parbox{0.8\textwidth}{\centering\vspace{1cm}(Abbildung \file{schema_de.png} hier einfügen)\vspace{1cm}}}}}
+  \caption{Gesamtablauf: Schritt 0 bereitet die Daten auf, Schritt 1 plant die Schichten (MILP),
+           Schritt 2 plant die Touren je Tag (Simulated Annealing), Schritt 3 koppelt zurück.
+           (Im Bild heißen die Schichten F und S, im Code M und A; der im Bild genannte Puffer $\beta$ wurde entfernt.)}
+  \label{fig:schema}
+\end{figure}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{>{\ttfamily}l X}
+\toprule
+\normalfont\textbf{Datei} & \textbf{Aufgabe} \\
+\midrule
+config.py       & Alle Parameter an einer Stelle, jeweils mit Verweis auf die zugehörige Annahme (A1--A20, I1--I13). \\
+step0\_data.py  & \textbf{Schritt 0:} Excel einlesen, Besuche und Jobs bilden, zufällige Adressen, Reisezeitmatrizen, Personalbedarf $r_{d,t}$. \\
+step1\_shifts.py& \textbf{Schritt 1:} Schichtplanungs-MILP (Z1), (N1)--(N4) mit PuLP (Gurobi oder CBC). \\
+step2\_sa.py    & \textbf{Schritt 2:} Decoder, Startlösung, Nachbarschaften (MP, SP, IRS, CM, AR), Multi-Neighborhood Simulated Annealing, Car-Sharing. \\
+main.py         & \textbf{Schritt 3:} Gesamtablauf mit Rückkopplung, Kontinuität der Betreuung (2.~Durchlauf), Ausgabe nach \file{results/}. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Die Datei \file{data_visualization.py} (HTML-Gantt-Diagramme und Karte) ist nicht Teil dieser Dokumentation.
+
+\subsection{Notation}
+\label{sec:notation}
+
+Die folgende Notation wird im gesamten Dokument verwendet. Alle Zeiten werden in
+\textbf{Minuten ab 08:00 Uhr} gemessen ($t=0$ entspricht 08:00, $t=720$ entspricht 20:00).
+
+\begin{center}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{>{$}l<{$} X >{\ttfamily}l}
+\toprule
+\text{\textbf{Symbol}} & \textbf{Bedeutung} & \normalfont\textbf{im Code}\\
+\midrule
+d \in D=\{0,\dots,6\} & Wochentag (0 = Montag, 6 = Sonntag) & d, DAYS \\
+t \in T=\{0,\dots,23\} & 30-Minuten-Slot $[30t,\,30t+30)$ & t, N\_SLOTS \\
+s \in S=\{M,A\} & Schicht mit Beginn $e_s$ und Ende $l_s$: M $=[0,480]$, A $=[240,720]$ & SHIFTS \\
+k \in K=\{0,\dots,9\} & Pflegekraft (global, im Output 1-basiert) & k \\
+K_d \subseteq K,\ m=|K_d| & an Tag $d$ eingeplante Pflegekräfte (in Schritt 2 lokal $0,\dots,m-1$ nummeriert) & plan.K[d], nurse\_ids \\
+e_k,\ l_k & Schichtbeginn und -ende der Pflegekraft $k$ an Tag $d$ & e, l \\
+j \in J_d & Job (regelmäßiger Besuch) an Tag $d$ & jobs[d] \\
+\mathrm{loc}_j & Knoten (Ort) des Jobs, Depot = 0 & loc \\
+[a_j,\,b_j] & Zeitfenster: frühester Beginn, spätestes \emph{Ende} des Besuchs & a, b \\
+p_j & Besuchsdauer (Servicezeit) & p \\
+q_j\in\{1,2\} & benötigte Pflegekräfte (2 = gleichzeitiger Doppelbesuch) & q \\
+\tau^{\mathrm{car}}_{uv},\ \tau^{\mathrm{walk}}_{uv},\ \tau^{\mathrm{drive}}_{uv} & Reisezeit Auto (inkl. Parken), zu Fuß, reine Fahrzeit & tau\_car, tau\_walk, tau\_drive \\
+r_{d,t} & Personalbedarf (Anzahl Pflegekräfte) in Slot $t$ an Tag $d$ & r \\
+x_{k,d,s} & 1, wenn $k$ an Tag $d$ Schicht $s$ arbeitet & x \\
+\Pi & globale Reihenfolge (Permutation) der Jobs eines Tages & Pi \\
+\Theta_j & Pflegekraft(-kräfte) des Jobs $j$ & Theta \\
+\mu_k\in\{\text{CAR},\text{WALK}\} & Verkehrsmittel der Pflegekraft $k$ & mu \\
+\omega_k & Fahrer, der Fußgänger $k$ mitnimmt ($-1$ = keiner) & ride \\
+V & Anzahl Autos ($=4$) & V \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Lesehilfe}
+
+Jeder Abschnitt zeigt einen Code-Ausschnitt mit den \textbf{Originalzeilennummern} der jeweiligen Datei.
+Darunter steht in einer blauen Box, \emph{welche Aufgabe} der Ausschnitt erfüllt, und, wo sinnvoll, die
+zugehörige Formel bzw.\ das Optimierungsproblem. Orange Boxen enthalten Hinweise auf Besonderheiten oder
+Unstimmigkeiten im Code. Die Reihenfolge folgt dem Programmablauf: Konfiguration $\to$ Schritt 0
+$\to$ Schritt 1 $\to$ Schritt 2 $\to$ Schritt 3 (Hauptprogramm).
+
+\clearpage
+% ============================================================================
+\section{Konfiguration (\texttt{config.py})}
+% ============================================================================
+
+\file{config.py} enthält ausschließlich Konstanten und Parameter-Klassen. Jede Zahl, die auf einer
+Modellannahme beruht, trägt im Kommentar die Nummer der Annahme (\texttt{// A..} bzw.\ \texttt{// I..}).
+Die anderen Module importieren nur aus dieser Datei; Experimente erfordern daher nur hier Änderungen
+(oder Kommandozeilenoptionen, siehe Abschnitt~\ref{sec:cli}).
+
+\subsection{Zeitraster und Schichten}
+
+\begin{lstlisting}[firstnumber=14,title={\codetitle{config.py}{14}{19}}]
+# ---------------------------------------------------------------- Time (A1, A3)
+HORIZON = 720                 # minutes from 08:00 (t = 0) to 20:00 (t = 720)       // A1
+SLOT_LEN = 30                 # 30-min slots
+N_SLOTS = HORIZON // SLOT_LEN # 24 slots
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+SHIFTS = {"M": (0, 480), "A": (240, 720)}  # M (morning) 08:00 to 16:00, A (afternoon) 12:00 to 20:00  // A3
+\end{lstlisting}
+\begin{aufgabe}
+Legt das \textbf{Zeitraster} fest (Annahmen A1, A3):
+\begin{itemize}[nosep]
+  \item Planungshorizont $H = 720$ Minuten (08:00--20:00), unterteilt in $|T| = H/30 = 24$ Slots.
+  \item Die zwei Schichten als Intervalle in Minuten ab 08:00:
+        $[e_M,l_M]=[0,480]$ (08:00--16:00) und $[e_A,l_A]=[240,720]$ (12:00--20:00).
+        Beide überlappen sich von 12:00 bis 16:00.
+  \item \code{DAYS} liefert die Spaltennamen für alle Ausgaben.
+\end{itemize}
+\end{aufgabe}
+
+\subsection{Parameter der Datenaufbereitung (\texttt{DataParams})}
+
+\begin{lstlisting}[firstnumber=22,title={\codetitle{config.py}{22}{42}}]
+@dataclass
+class DataParams:
+    """Step 0."""
+    min_dur: int = 3               # duration outside [3, 120] is treated as an error // A9
+    max_dur: int = 120
+    fallback_dur: int = 28         # global median                                   // A9
+    visit_gap: int = 5             # rows with same (patient, date) within 10 min = one visit
+    regular_freq: float = 0.5      # slot counts as regular from 50 % of the weekdays // A7
+    tw_low: float = 0.1            # time window: from the 10th percentile of arrivals // A8, I8
+    tw_high: float = 0.9           #   to the 90th percentile of visit ends (whole visit inside)
+    tw_round: int = 15             # start rounded down, end rounded up to quarter hours // I8
+    double_share: float = 0.5      # q = 2 from 50 % double visits                   // A10
+    # time-of-day slots in minutes from 08:00: morning < 11:00, midday < 14:30, afternoon < 17:00, otherwise evening
+    slot_bounds: tuple = (180, 390, 540)
+    park_time: int = 4             # parking time per car trip                       // A12
+    # ---- I1: synthetic travel times instead of OSRM/Google Maps (see README)
+    car_speed_kmh: float = 25.0    # average urban speed by car                      // I1
+    walk_speed_kmh: float = 4.8    # walking speed                                   // I1
+    detour: float = 1.3            # detour factor straight line -> road             // I1
+    addr_radius_km: float = 0.6    # spread of random addresses around the area center // A11, I2
+    seed: int = 42                 # makes the random addresses reproducible
+\end{lstlisting}
+\begin{aufgabe}
+Bündelt alle Parameter von \textbf{Schritt 0}. Die wichtigsten Gruppen:
+\begin{itemize}[nosep]
+  \item \textbf{Plausibilisierung der Dauer} (A9): Dauern außerhalb $[3,120]$ min gelten als Fehler;
+        Ersatzwert 28 min (globaler Median).
+  \item \textbf{Besuchs- und Jobbildung}: \code{visit_gap} (Zeilen desselben Besuchs), \code{regular_freq}
+        (A7, Regelmäßigkeit ab 50\,\%), \code{double_share} (A10, Doppelbesuch ab 50\,\%),
+        \code{slot_bounds} (Tageszeit-Grenzen 11:00, 14:30, 17:00 $\hat=$ 180, 390, 540 min).
+  \item \textbf{Zeitfenster} (I8): 10.-Perzentil der Ankünfte bis 90.-Perzentil der Besuchsenden,
+        auf Viertelstunden (\code{tw_round = 15}) gerundet.
+  \item \textbf{Synthetische Reisezeiten} (I1, A12): Auto 25 km/h + 4 min Parken, zu Fuß 4,8 km/h,
+        Umwegfaktor 1,3; Adressen zufällig im Radius 0,6 km (I2), reproduzierbar über \code{seed = 42}.
+\end{itemize}
+\end{aufgabe}
+
+\begin{hinweis}
+Der Kommentar zu \code{visit_gap} spricht von \glqq within 10 min\grqq{}, der Wert ist aber \textbf{5}.
+Maßgeblich ist der Wert: Zeilen mit Ankunftsabstand $>5$ min beginnen einen neuen Besuch
+(siehe \code{build_visits}, Abschnitt~\ref{sec:build_visits}).
+\end{hinweis}
+
+\subsection{Parameter der Schichtplanung (\texttt{ShiftParams})}
+
+\begin{lstlisting}[firstnumber=45,title={\codetitle{config.py}{45}{57}}]
+@dataclass
+class ShiftParams:
+    """Step 1."""
+    n_nurses: int = 10                                     # A2
+    n_min: int = 5                                         # A4
+    n_max: int = 5                                         # A4
+    c_u: float = 100.0                                     # cost of understaffing per slot
+    c_o: float = 1.0                                       # cost of overstaffing per slot
+    weekend_max: int | None = 1                            # (N4), None disables it
+    time_limit: int = 60                                   # seconds
+    solver: str = "auto"                                   # "gurobi" | "cbc" | "auto" (Gurobi, otherwise CBC)
+    # avail[k][d] = 0 for vacation or requested day off; None = all available
+    avail: list | None = None
+\end{lstlisting}
+\begin{aufgabe}
+Parameter für das MILP in \textbf{Schritt 1}: 10 Pflegekräfte (A2), genau 5 Schichten pro Woche
+($n_{\min}=n_{\max}=5$, A4), Kosten $c_u = 100$ je unterbesetztem und $c_o = 1$ je überbesetztem Slot,
+höchstens eine Wochenendschicht (N4), Zeitlimit 60\,s und Solverauswahl. \code{avail} erlaubt
+Urlaub/freie Tage ($\mathrm{avail}_{k,d}=0$); \code{None} bedeutet: alle immer verfügbar.
+\end{aufgabe}
+
+\subsection{Parameter des Simulated Annealing (\texttt{SAParams})}
+
+\begin{lstlisting}[firstnumber=60,title={\codetitle{config.py}{60}{74}}]
+@dataclass
+class SAParams:
+    """Step 2, Ceschia et al. (2024) Table 3 plus adjustments."""
+    V: int = 4                     # vehicles                                        // A13
+    w1: float = 1 / 4              # travel time                                     // A16
+    w2: float = 1 / 4              # total tardiness
+    w3: float = 1 / 4              # max. tardiness
+    w4: float = 1 / 4              # overtime (to be calibrated)
+    T0: float = 6.11
+    Tf: float = 0.13
+    alpha: float = 0.9863
+    rho: float = 0.063
+    sigma_SP: float = 0.04
+    sigma_IRS: float = 0.04
+    sigma_CM: float = 0.04         # new neighborhood ChangeMode                     // A20
+\end{lstlisting}
+\begin{aufgabe}
+Grundparameter für \textbf{Schritt 2}, übernommen aus Ceschia et al.\ (2024), Tabelle 3 (A19):
+\begin{itemize}[nosep]
+  \item $V = 4$ Autos (A13).
+  \item Gewichte der Zielfunktion $w_1=\dots=w_4=\tfrac14$ (Reisezeit, Summe der Verspätung,
+        maximale Verspätung, Überstunden; A16).
+  \item Temperaturen $T_0 = 6{,}11$, $T_f = 0{,}13$, Abkühlrate $\alpha=0{,}9863$, Cut-off-Anteil
+        $\rho = 0{,}063$.
+  \item Wahrscheinlichkeiten der Nachbarschaften: $\sigma_{SP}=\sigma_{IRS}=\sigma_{CM}=0{,}04$;
+        der Rest geht an MovePatient.
+\end{itemize}
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=75,title={\codetitle{config.py}{75}{93}}]
+    # ---- car sharing (I10): a driver drops walkers of the same shift at their first patient
+    #      at the start of the shift and picks them up after their last patient
+    sigma_AR: float = 0.04         # new neighborhood AssignRide; 0 disables car sharing // I10
+    ride_cap: int = 3              # passengers per car (4 seats)                     // I10
+    drop_time: int = 1             # minutes per stop to drop off / pick up (no parking) // I10
+    # ---- maximum walking time per leg (I11): every minute above max_walk costs w_walk
+    max_walk: int = 20             # max. walking time per leg in minutes            // I11
+    w_walk: float = 10.0           # penalty per minute above max_walk (= 40 travel minutes at w1 = 1/4) // I11
+    # ---- waiting time (I12): idle minutes within a route (early arrival, waiting for the partner
+    #      of a double visit or for the car-sharing pick-up); idle time after the last visit is free
+    w_wait: float = 1 / 8          # weight per waiting minute (half of w1); 0 disables     // I12
+    # ---- continuity of care (I13): pass 1 solves the week as usual, its cont_pool caregivers with the
+    #      most visits per patient form the patient's core team; pass 2 penalizes visits by anyone else
+    w_cont: float = 2.0            # penalty per visit by a non-core caregiver (= 8 travel min); 0 disables // I13
+    cont_pool: int = 3             # core team size per patient                       // I13
+    cont_t0: float = 0.3           # pass 2 starts from the pass-1 solution at cont_t0 * T0 // I13
+    I: int = 100_000               # A19 states 10^6; default is smaller here for quick test runs (I3)
+    ref_travel: float = 18.0       # mean pairwise travel time of the Kummer instances, for scaling T // A19
+    ref_w1: float = 1 / 3          # travel weight T0/Tf were tuned for (Ceschia); T is scaled by w1/ref_w1 // I9
+\end{lstlisting}
+\begin{aufgabe}
+Parameter der \textbf{Erweiterungen}:
+\begin{itemize}[nosep]
+  \item \textbf{Car-Sharing (I10):} Nachbarschaft AssignRide mit $\sigma_{AR}=0{,}04$,
+        bis zu 3 Mitfahrende pro Auto, 1 min pro Halt.
+  \item \textbf{Maximale Gehzeit (I11):} jede Gehminute über $20$ min pro Strecke kostet $w_{\mathrm{walk}} = 10$.
+  \item \textbf{Wartezeit (I12):} $w_{\mathrm{wait}} = \tfrac18$ pro Minute Leerlauf innerhalb der Tour.
+  \item \textbf{Kontinuität (I13):} $w_{\mathrm{cont}} = 2$ pro Besuch außerhalb des Kernteams
+        (Größe 3); der 2.~Durchlauf startet bei $0{,}3\cdot T_0$.
+  \item \textbf{Laufzeit und Skalierung:} $I = 100\,000$ Iterationen pro SA-Lauf (I3);
+        Referenzwerte zur Temperaturskalierung: mittlere Reisezeit 18 min, Gewicht $w_1^{\mathrm{ref}}=\tfrac13$ (A19, I9).
+\end{itemize}
+\end{aufgabe}
+
+\subsection{Parameter der Rückkopplung und Gesamtcontainer}
+
+\begin{lstlisting}[firstnumber=96,title={\codetitle{config.py}{96}{111}}]
+@dataclass
+class MainParams:
+    """Step 3."""
+    theta_tard: float = 15.0       # max. tardiness per job in min
+    theta_OT: float = 30.0         # overtime per caregiver in min
+    max_iter: int = 5              # 1 = purely sequential procedure
+    runs: int = 3                  # SA runs per day (Ceschia: 10)
+    workers: int = os.cpu_count() or 1   # processes for parallel days (logical CPUs); 1 = sequential
+
+
+@dataclass
+class Params:
+    data: DataParams = field(default_factory=DataParams)
+    shift: ShiftParams = field(default_factory=ShiftParams)
+    sa: SAParams = field(default_factory=SAParams)
+    main: MainParams = field(default_factory=MainParams)
+\end{lstlisting}
+\begin{aufgabe}
+\code{MainParams} steuert \textbf{Schritt 3}: Schwellen für \glqq kritische\grqq{} Situationen
+($\theta_{\mathrm{tard}} = 15$ min Verspätung pro Job, $\theta_{\OT}=30$ min Überstunden pro Pflegekraft),
+maximale Anzahl Rückkopplungsrunden, SA-Läufe pro Tag und Anzahl paralleler Prozesse.
+\code{Params} fasst alle vier Parametergruppen zu einem Objekt zusammen, das durch das ganze
+Programm gereicht wird. \code{field(default_factory=...)} sorgt dafür, dass jede \code{Params}-Instanz
+eigene Unterobjekte erhält.
+\end{aufgabe}
+
+\clearpage
+% ============================================================================
+\section{Schritt 0: Datenaufbereitung (\texttt{step0\_data.py})}
+% ============================================================================
+
+Schritt 0 wandelt die rohen Besuchsprotokolle (Excel, Februar bis Mai 2026) in die Eingabedaten der
+Optimierung um:
+\begin{align*}
+\text{Excel-Zeilen} &\;\xrightarrow{\text{load\_rows}}\; \text{Zeilen}
+\;\xrightarrow{\text{build\_visits}}\; \text{Besuche}
+\;\xrightarrow{\text{build\_jobs}}\; \text{Jobs } J_d\\
+&\;\xrightarrow{\text{travel\_matrices}}\; \tau^{\mathrm{car}},\tau^{\mathrm{walk}}
+\;\xrightarrow{\text{staffing\_demand}}\; r_{d,t}.
+\end{align*}
+
+\subsection{Gebietszentren und Depot}
+
+\begin{lstlisting}[firstnumber=17,title={\codetitle{step0\_data.py}{17}{33}}]
+# I2: area centers (lat, lon) in Oeiras = place locations from OpenStreetMap (Nominatim, place=town/neighbourhood),
+# rounded to 4 decimals (approx. 10 m). Only used for synthetic addresses; real ones are not available for data protection reasons (A11).
+AREA_CENTERS = {
+    "Algés": (38.7028, -9.2288),
+        # 38.7027915, -9.2287735
+    "Linda-a-Velha": (38.7145, -9.2457),
+        # 38.7144913, -9.2457005
+    "Carnaxide": (38.7255, -9.2463),
+        # 38.7255312, -9.2463156
+    "Outurela": (38.7235, -9.2287),
+        # 38.7235465, -9.2286819
+    "Barronhos": (38.7189, -9.2312),
+        # 38.7188560, -9.2312003
+}
+# A11: APOIO headquarters, coordinates taken from Google Maps (rounded to 4 decimals, approx. 10 m)
+DEPOT = (38.7241, -9.2237)
+DEPOT_AREA = "Depot"  # separate area, so that the "same area" rule (A12) does not apply to the depot
+\end{lstlisting}
+\begin{aufgabe}
+Definiert die geografischen \textbf{Mittelpunkte der fünf Gebiete} (aus OpenStreetMap, auf 4
+Nachkommastellen $\approx 10$ m gerundet) und die Koordinaten des \textbf{Depots} (APOIO-Zentrale).
+Aus Datenschutzgründen sind keine echten Adressen vorhanden (A11); die Zentren dienen nur zur Erzeugung
+synthetischer Adressen (I2). Das Depot erhält ein eigenes Pseudo-Gebiet \code{"Depot"}, damit die
+\glqq gleiches Gebiet\grqq-Regel (A12, Park-and-Walk) nicht für Wege vom/zum Depot gilt.
+\end{aufgabe}
+
+\subsection{Datenklassen \texttt{Job} und \texttt{Prepared}}
+
+\begin{lstlisting}[firstnumber=36,title={\codetitle{step0\_data.py}{36}{47}}]
+@dataclass
+class Job:
+    jid: int          # globally unique
+    patient: int
+    day: int          # 0 = Mon ... 6 = Sun
+    slot: str         # morning | midday | afternoon | evening
+    loc: int          # node index, depot = 0
+    a: int            # earliest service start (min from 08:00)
+    b: int            # latest service end (whole visit inside [a, b], I8)
+    p: int            # service duration
+    q: int            # 1 or 2 caregivers (2 = both start together)
+    freq: float = 0.0
+\end{lstlisting}
+\begin{aufgabe}
+Ein \code{Job} ist ein \textbf{regelmäßiger Besuch}: Patient $i$ an Wochentag $d$ in Tageszeit $g$
+(morning/midday/afternoon/evening). Er trägt Ort, Zeitfenster $[a_j,b_j]$, Dauer $p_j$ und Personalbedarf
+$q_j$ (bei $q_j=2$ beginnen beide Pflegekräfte gleichzeitig); \code{freq} ist die beobachtete
+Häufigkeit. Wichtig (I8): $b_j$ ist das späteste \emph{Ende} des Besuchs, nicht der späteste Beginn.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=50,title={\codetitle{step0\_data.py}{50}{58}}]
+@dataclass
+class Prepared:
+    jobs: dict[int, list[Job]]   # J[d]
+    tau_car: np.ndarray          # (n+1) x (n+1), index 0 = depot
+    tau_walk: np.ndarray
+    r: np.ndarray                # 7 x 24
+    tau_bar: float
+    nodes: pd.DataFrame          # nodes with patient, area, lat, lon
+    tau_drive: np.ndarray | None = None  # pure driving time without parking (car sharing, I10)
+\end{lstlisting}
+\begin{aufgabe}
+\code{Prepared} ist der \textbf{Rückgabecontainer} von Schritt 0: Jobs je Tag $J_d$, die drei
+Reisezeitmatrizen (Index 0 = Depot), Bedarf $r\in\N^{7\times 24}$,
+die mittlere Reisezeit $\bar\tau$ und die Knotentabelle (mit Koordinaten).
+\end{aufgabe}
+
+\subsection{Hilfsfunktionen zum Einlesen}
+
+\begin{lstlisting}[firstnumber=62,title={\codetitle{step0\_data.py}{62}{77}}]
+def _to_minutes(v) -> float:
+    """Clock time (time, str 'HH:MM[:SS]', Timestamp) -> minutes from 08:00."""
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return np.nan
+    if isinstance(v, (dt.time, dt.datetime, pd.Timestamp)):
+        return v.hour * 60 + v.minute + v.second / 60 - 480
+    s = str(v).strip()
+    if not s or s.lower() == "nan":
+        return np.nan
+    parts = s.split(":")
+    try:
+        h, m = int(parts[0]), int(parts[1])
+        sec = int(parts[2]) if len(parts) > 2 else 0
+    except (ValueError, IndexError):
+        return np.nan
+    return h * 60 + m + sec / 60 - 480
+\end{lstlisting}
+\begin{aufgabe}
+Wandelt eine Uhrzeit in \textbf{Minuten ab 08:00} um. Akzeptiert werden Python-\code{time}/\code{datetime},
+pandas-\code{Timestamp} und Strings der Form \texttt{HH:MM[:SS]}; leere oder fehlerhafte Werte ergeben \code{NaN}.
+\[
+  t(\text{hh:mm:ss}) \;=\; 60\cdot hh + mm + \tfrac{ss}{60} - 480 .
+\]
+Beispiel: 09:15 $\mapsto$ $60\cdot 9 + 15 - 480 = 75$.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=80,title={\codetitle{step0\_data.py}{80}{88}}]
+def _to_date(v):
+    if isinstance(v, (dt.datetime, pd.Timestamp)):
+        return pd.Timestamp(v).normalize()
+    if isinstance(v, dt.date):
+        return pd.Timestamp(v)
+    try:
+        return pd.to_datetime(str(v).strip(), dayfirst=True).normalize()  # sheets Apr/May: dd/mm/yyyy
+    except (ValueError, TypeError):
+        return pd.NaT
+\end{lstlisting}
+\begin{aufgabe}
+Wandelt einen Datumswert in einen auf Mitternacht normalisierten \code{Timestamp} um. Die Excel-Blätter
+sind uneinheitlich formatiert (April/Mai als Text \texttt{dd/mm/yyyy}), daher \code{dayfirst=True}.
+Nicht lesbare Werte werden zu \code{NaT} und später verworfen.
+\end{aufgabe}
+
+\subsection{Rohdaten einlesen (\texttt{load\_rows})}
+
+\begin{lstlisting}[firstnumber=91,title={\codetitle{step0\_data.py}{91}{107}}]
+def load_rows(xlsx_path: str, prm: DataParams) -> pd.DataFrame:
+    """Lines 1 to 4 of ALGORITHM 0."""
+    sheets = pd.read_excel(xlsx_path, sheet_name=None, dtype=object)
+    df = pd.concat(sheets.values(), ignore_index=True)
+    df = df.rename(columns={"patient number": "patient", "Date": "date", "Arrival": "arr",
+                            "Departure": "dep", "Visited by": "nurse", "area": "area"})
+    df["date"] = df["date"].map(_to_date)
+    df["arr"] = df["arr"].map(_to_minutes)
+    df["dep"] = df["dep"].map(_to_minutes)
+    df["patient"] = pd.to_numeric(df["patient"], errors="coerce")
+    df = df[(df["patient"].fillna(0) != 0) & df["date"].notna() & df["arr"].notna()].copy()  # line 2
+    df["patient"] = df["patient"].astype(int)
+    df["dur"] = df["dep"] - df["arr"]                                                       # line 3
+    bad = df["dep"].isna() | (df["dur"] < prm.min_dur) | (df["dur"] > prm.max_dur)
+    df.loc[bad, "dur"] = np.nan                                                             # line 4, A9
+    df["weekday"] = df["date"].dt.weekday
+    return df[["patient", "area", "date", "weekday", "arr", "dep", "dur", "nurse"]]
+\end{lstlisting}
+\begin{aufgabe}
+Zeilen 1--4 von Algorithmus 0: \textbf{Einlesen und Bereinigen} der Rohdaten.
+\begin{enumerate}[nosep]
+  \item Alle Tabellenblätter einlesen und untereinander hängen; Spalten umbenennen.
+  \item Datum und Uhrzeiten umrechnen; Zeilen ohne Patientennummer, Datum oder Ankunft verwerfen.
+  \item Dauer berechnen: $\mathrm{dur} = \mathrm{dep} - \mathrm{arr}$.
+  \item Unplausible Dauern auf \code{NaN} setzen (A9):
+        \[
+          \mathrm{dur} \leftarrow \text{NaN}, \quad \text{falls } \mathrm{dep}\text{ fehlt} \;\lor\;
+          \mathrm{dur} < 3 \;\lor\; \mathrm{dur} > 120 .
+        \]
+        (Etwa ein Drittel der Zeilen hat keine Abmeldezeit; $>120$ min wird als vergessene Abmeldung gewertet.)
+  \item Wochentag ergänzen (0 = Montag).
+\end{enumerate}
+\end{aufgabe}
+
+\subsection{Besuche bilden (\texttt{build\_visits})}
+\label{sec:build_visits}
+
+\begin{lstlisting}[firstnumber=110,title={\codetitle{step0\_data.py}{110}{127}}]
+def build_visits(rows: pd.DataFrame, prm: DataParams) -> pd.DataFrame:
+    """Lines 5 to 7: rows with the same (patient, date) and arrivals at most 10 min apart form one visit."""
+    rows = rows.sort_values(["patient", "date", "arr"]).reset_index(drop=True)
+    new_visit = (
+        (rows["patient"] != rows["patient"].shift())
+        | (rows["date"] != rows["date"].shift())
+        | (rows["arr"] - rows["arr"].shift() > prm.visit_gap)
+    )
+    rows["vid"] = new_visit.cumsum()
+    v = rows.groupby("vid").agg(
+        patient=("patient", "first"), area=("area", "first"), date=("date", "first"),
+        weekday=("weekday", "first"), arr=("arr", "min"), dur=("dur", "median"),
+        ncg=("nurse", "nunique"),
+    ).reset_index(drop=True)
+    b1, b2, b3 = prm.slot_bounds
+    v["slot"] = np.select([v["arr"] < b1, v["arr"] < b2, v["arr"] < b3],
+                          ["morning", "midday", "afternoon"], "evening")
+    return v
+\end{lstlisting}
+\begin{aufgabe}
+Zeilen 5--7: Mehrere Excel-Zeilen können \textbf{denselben Besuch} beschreiben (z.\,B.\ eine Zeile je
+Pflegekraft bei Doppelbesuchen). Nach Sortierung beginnt ein neuer Besuch, wenn
+\[
+  \text{Patient wechselt} \;\lor\; \text{Datum wechselt} \;\lor\; \mathrm{arr}_n - \mathrm{arr}_{n-1} > \text{visit\_gap}\;(=5\text{ min}).
+\]
+Die kumulierte Summe dieser Booleschen Reihe liefert eine Besuchs-ID. Je Besuch werden aggregiert:
+früheste Ankunft, Median der Dauer, \textbf{Anzahl verschiedener Pflegekräfte} \code{ncg} (für A10).
+Schließlich wird jedem Besuch eine Tageszeit zugeordnet:
+\[
+  g = \begin{cases}
+    \text{morning}   & \mathrm{arr} < 180 \;(11{:}00)\\
+    \text{midday}    & 180 \le \mathrm{arr} < 390 \;(14{:}30)\\
+    \text{afternoon} & 390 \le \mathrm{arr} < 540 \;(17{:}00)\\
+    \text{evening}   & \text{sonst.}
+  \end{cases}
+\]
+\end{aufgabe}
+
+\subsection{Jobs bilden (\texttt{build\_jobs})}
+
+Diese Funktion ist der Kern von Schritt 0. Sie wird in drei Teilen erklärt.
+
+\subsubsection*{Teil 1: Knoten (ein Ort je Patient)}
+
+\begin{lstlisting}[firstnumber=130,title={\codetitle{step0\_data.py}{130}{137}}]
+def build_jobs(visits: pd.DataFrame, prm: DataParams) -> tuple[list[Job], pd.DataFrame]:
+    """Lines 8 to 17: regular slots become jobs."""
+    ndays = visits.groupby("weekday")["date"].nunique()   # number of days with weekday d in the data set
+    # nodes: one node per patient (A6: jobs of the same patient have travel time 0)
+    pat_area = visits.groupby("patient")["area"].agg(lambda s: s.mode().iat[0])
+    pat_area = pat_area[pat_area.isin(AREA_CENTERS)]  # rows with area "0" are dropped
+    patients = sorted(pat_area.index)
+    loc_of = {p: i + 1 for i, p in enumerate(patients)}
+\end{lstlisting}
+\begin{aufgabe}
+\begin{itemize}[nosep]
+  \item \code{ndays[d]}: Anzahl \emph{verschiedener} Kalendertage mit Wochentag $d$ im Datensatz
+        (Nenner der Regelmäßigkeitsquote).
+  \item Jede Patientin/jeder Patient erhält das \textbf{häufigste Gebiet} (Modus) und genau einen
+        Knoten $\mathrm{loc}\in\{1,\dots,n\}$; Knoten 0 ist das Depot. Alle Jobs derselben Person liegen
+        damit am selben Ort (Reisezeit 0, A6). Patienten mit unbekanntem Gebiet (\glqq 0\grqq) entfallen (I5).
+\end{itemize}
+\end{aufgabe}
+
+\subsubsection*{Teil 2: Regelmäßige Slots werden Jobs}
+
+\begin{lstlisting}[firstnumber=139,title={\codetitle{step0\_data.py}{139}{156}}]
+    jobs: list[Job] = []
+    for (i, d, g), grp in visits[visits["patient"].isin(loc_of)].groupby(["patient", "weekday", "slot"]):
+        freq = grp["date"].nunique() / ndays[d]
+        if freq < prm.regular_freq:                                          # A7
+            continue
+        dur = grp["dur"].dropna()
+        p = int(round(dur.median())) if len(dur) else prm.fallback_dur       # A9
+        # A8, I8: window covers the whole visit: a = 10th percentile of the arrivals,
+        # b = 90th percentile of the visit ends (arrival + duration, median p if invalid)
+        ends = grp["arr"] + grp["dur"].fillna(p)
+        # relaxed to the previous / next quarter hour (I8); t = 0 is 08:00, so multiples of 15
+        r = prm.tw_round
+        a = max(0, int(math.floor(grp["arr"].quantile(prm.tw_low) / r)) * r)
+        b = min(HORIZON, int(math.ceil(ends.quantile(prm.tw_high) / r)) * r)
+        b = max(b, min(HORIZON, a + p))                                      # visit must fit
+        a = min(a, b - p)
+        q = 2 if (grp["ncg"] >= 2).mean() >= prm.double_share else 1        # A10
+        jobs.append(Job(len(jobs), int(i), int(d), g, loc_of[i], a, b, p, q, round(freq, 2)))
+\end{lstlisting}
+\begin{aufgabe}
+Für jede Gruppe (Patient $i$, Wochentag $d$, Tageszeit $g$) mit Besuchsmenge $B_{idg}$:
+\begin{enumerate}[nosep]
+  \item \textbf{Regelmäßigkeit (A7):}
+        \[
+          \mathrm{freq}_{idg} = \frac{|\{\text{Datum}(v) : v\in B_{idg}\}|}{\mathrm{ndays}_d} \;\ge\; 0{,}5
+          \quad\Longrightarrow\quad \text{Job wird angelegt.}
+        \]
+  \item \textbf{Dauer (A9):} $p_j = \mathrm{round}\big(\mathrm{median}\{\mathrm{dur}_v\}\big)$, falls gültige Werte existieren, sonst 28 min.
+  \item \textbf{Zeitfenster (A8, I8):} Mit $Q_\alpha$ = $\alpha$-Quantil, $\Delta = 15$ min und dem
+        Besuchsende $\mathrm{end}_v = \mathrm{arr}_v + \mathrm{dur}_v$ (fehlende Dauer durch $p_j$ ersetzt):
+        \begin{align*}
+          a_j &= \max\!\Big(0,\ \Delta\cdot\Big\lfloor \tfrac{Q_{0.1}(\mathrm{arr})}{\Delta}\Big\rfloor\Big),\\
+          b_j &= \min\!\Big(720,\ \Delta\cdot\Big\lceil \tfrac{Q_{0.9}(\mathrm{end})}{\Delta}\Big\rceil\Big),\\
+          b_j &\leftarrow \max\big(b_j,\ \min(720,\ a_j+p_j)\big),\\
+          a_j &\leftarrow \min(a_j,\ b_j - p_j).
+        \end{align*}
+        Die letzten beiden Zeilen garantieren $b_j - a_j \ge p_j$, d.\,h.\ der Besuch passt ins Fenster.
+  \item \textbf{Doppelbesuch (A10):}
+        \[
+          q_j = \begin{cases} 2, & \tfrac{1}{|B_{idg}|}\sum_{v} \mathbf{1}[\mathrm{ncg}_v \ge 2] \;\ge\; 0{,}5\\ 1, & \text{sonst.}\end{cases}
+        \]
+\end{enumerate}
+\end{aufgabe}
+
+\subsubsection*{Teil 3: Knotentabelle}
+
+\begin{lstlisting}[firstnumber=158,title={\codetitle{step0\_data.py}{158}{161}}]
+    nodes = pd.DataFrame({"node": [0] + [loc_of[p] for p in patients],
+                          "patient": [0] + patients,
+                          "area": [DEPOT_AREA] + [pat_area[p] for p in patients]})
+    return jobs, nodes
+\end{lstlisting}
+\begin{aufgabe}
+Erzeugt die Tabelle der Knoten (Depot + Patienten) mit Gebiet. Sie wird im nächsten Schritt um
+Koordinaten ergänzt und als \file{results/nodes.csv} ausgegeben.
+\end{aufgabe}
+
+\subsection{Straßenentfernung: Pythagoras auf einer flachen Karte}
+
+\begin{lstlisting}[firstnumber=164,title={\codetitle{step0\_data.py}{164}{177}}]
+# ------------------------------------------------------------ Travel times
+KM_PER_DEG = 111.0  # length of one degree of latitude in km
+
+
+def _road_km(nodes: pd.DataFrame, prm: DataParams) -> np.ndarray:
+    """Road distance between all nodes (I1): straight line * detour factor.
+
+    The straight line uses Pythagoras on a locally flat map; for distances below 5 km
+    the curvature of the earth is negligible. One degree of longitude is cos(lat) shorter.
+    """
+    la, lo = nodes["lat"].to_numpy(), nodes["lon"].to_numpy()
+    dy = (la[:, None] - la[None, :]) * KM_PER_DEG
+    dx = (lo[:, None] - lo[None, :]) * KM_PER_DEG * math.cos(math.radians(la.mean()))
+    return np.sqrt(dx ** 2 + dy ** 2) * prm.detour
+\end{lstlisting}
+\begin{aufgabe}
+Berechnet die \textbf{Straßenentfernung zwischen allen Knotenpaaren} (I1). Bei Entfernungen unter 5 km
+kann die Erdkrümmung vernachlässigt werden; die Koordinaten werden deshalb wie auf einer flachen Karte
+in Kilometer umgerechnet und mit \textbf{Pythagoras} verrechnet. Ein Breitengrad ist überall etwa
+111 km lang, ein Längengrad wird zu den Polen hin kürzer (Faktor $\cos\bar\varphi$, mit der mittleren
+Breite $\bar\varphi$ aller Knoten):
+\[
+  \Delta y_{uv} = 111\cdot(\varphi_u-\varphi_v),\qquad
+  \Delta x_{uv} = 111\cdot\cos\bar\varphi\cdot(\lambda_u-\lambda_v),\qquad
+  \mathrm{dist}_{uv} = \delta\cdot\sqrt{\Delta x_{uv}^2+\Delta y_{uv}^2}
+\]
+mit Umwegfaktor $\delta = 1{,}3$ (Straße statt Luftlinie). Die Ausdrücke \code{la[:, None] - la[None, :]}
+bilden in einem Schritt die Differenzen \emph{aller} Paare als Matrix.
+\end{aufgabe}
+
+\begin{hinweis}
+Gegenüber der exakten Großkreisformel (Haversine) weicht diese Näherung bei den vorliegenden Daten um
+höchstens 7 m ab (größte Entfernung 3,9 km). Das ist weit kleiner als die Unsicherheit des Umwegfaktors.
+\end{hinweis}
+
+\subsection{Zufällige Adressen (\texttt{random\_addresses})}
+
+\begin{lstlisting}[firstnumber=180,title={\codetitle{step0\_data.py}{180}{194}}]
+def random_addresses(nodes: pd.DataFrame, prm: DataParams) -> pd.DataFrame:
+    """Line 18 (A11, I2): random point in a circle around the area center, depot at fixed coordinates."""
+    rng = np.random.default_rng(prm.seed)
+    lat, lon = [], []
+    for _, row in nodes.iterrows():
+        if row["node"] == 0:
+            lat.append(DEPOT[0]); lon.append(DEPOT[1]); continue
+        c_lat, c_lon = AREA_CENTERS[row["area"]]
+        rad = prm.addr_radius_km * math.sqrt(rng.random())
+        ang = rng.random() * 2 * math.pi
+        lat.append(c_lat + rad * math.cos(ang) / KM_PER_DEG)
+        lon.append(c_lon + rad * math.sin(ang) / (KM_PER_DEG * math.cos(math.radians(c_lat))))
+    nodes = nodes.copy()
+    nodes["lat"], nodes["lon"] = lat, lon
+    return nodes
+\end{lstlisting}
+\begin{aufgabe}
+Zeile 18 (A11, I2): Jede Person erhält einen \textbf{gleichverteilten Zufallspunkt in einem Kreis} mit
+Radius $R_a = 0{,}6$ km um das Zentrum $(\varphi_c,\lambda_c)$ ihres Gebiets. Mit $U_1,U_2\sim\mathcal U(0,1)$:
+\[
+  \rho = R_a\sqrt{U_1},\quad \theta = 2\pi U_2,\qquad
+  \varphi = \varphi_c + \frac{\rho\cos\theta}{111},\quad
+  \lambda = \lambda_c + \frac{\rho\sin\theta}{111\cos\varphi_c}.
+\]
+Die Wurzel in $\rho$ sorgt für Gleichverteilung über die Fläche (ohne sie lägen zu viele Punkte nahe
+der Mitte). 1$^\circ$ Breite $\approx 111$ km; 1$^\circ$ Länge $\approx 111\cos\varphi$ km. Das Depot behält seine festen
+Koordinaten. Fester Seed $\Rightarrow$ reproduzierbare Adressen.
+\end{aufgabe}
+
+\subsection{Reisezeitmatrizen}
+
+\begin{lstlisting}[firstnumber=197,title={\codetitle{step0\_data.py}{197}{210}}]
+def travel_matrices(nodes: pd.DataFrame, prm: DataParams) -> tuple[np.ndarray, np.ndarray]:
+    """Lines 19 to 21. I1: straight-line distance * detour factor / speed instead of OSRM.
+
+    The matrices are therefore symmetric. With real OSRM data, simply replace this
+    function; the rest of the code only expects two (n+1)x(n+1) arrays.
+    """
+    dist = _road_km(nodes, prm)
+    walk = np.ceil(dist / prm.walk_speed_kmh * 60)
+    car = np.ceil(dist / prm.car_speed_kmh * 60) + prm.park_time                       # line 20
+    np.fill_diagonal(walk, 0); np.fill_diagonal(car, 0)
+    area = nodes["area"].to_numpy()
+    same = area[:, None] == area[None, :]
+    car = np.where(same, np.minimum(car, walk), car)                                    # line 21, A12
+    return car.astype(np.int32), walk.astype(np.int32)
+\end{lstlisting}
+\begin{aufgabe}
+Zeilen 19--21 (I1, A12): \textbf{Synthetische Reisezeiten} aus der Straßenentfernung $\mathrm{dist}_{uv}$ (siehe oben):
+\begin{align*}
+  \tau^{\mathrm{walk}}_{uv} &= \Big\lceil 60\cdot\frac{\mathrm{dist}_{uv}}{4{,}8} \Big\rceil, \qquad
+  \tau^{\mathrm{car}}_{uv} = \Big\lceil 60\cdot\frac{\mathrm{dist}_{uv}}{25} \Big\rceil + 4 \;\;(\text{Parkzeit}),\\
+  \tau^{\mathrm{car}}_{uv} &\leftarrow \min\big(\tau^{\mathrm{car}}_{uv},\,\tau^{\mathrm{walk}}_{uv}\big)
+  \quad\text{falls } \mathrm{area}(u) = \mathrm{area}(v) \quad(\text{Park-and-Walk}),\\
+  \tau_{uu} &= 0 .
+\end{align*}
+Innerhalb eines Gebiets geht eine Pflegekraft mit Auto also zu Fuß, wenn das schneller ist (der Rückweg
+zum Auto wird vernachlässigt). Die Matrizen sind symmetrisch; für echte Routingdaten (OSRM) muss nur diese
+Funktion ersetzt werden.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=213,title={\codetitle{step0\_data.py}{213}{217}}]
+def drive_matrix(nodes: pd.DataFrame, prm: DataParams) -> np.ndarray:
+    """Pure driving time without parking (I10: dropping off / picking up a passenger needs no parking)."""
+    drive = np.ceil(_road_km(nodes, prm) / prm.car_speed_kmh * 60)
+    np.fill_diagonal(drive, 0)
+    return drive.astype(np.int32)
+\end{lstlisting}
+\begin{aufgabe}
+Reine \textbf{Fahrzeit ohne Parken}, $\tau^{\mathrm{drive}}_{uv} = \lceil 60\cdot \mathrm{dist}_{uv}/25\rceil$.
+Wird beim Car-Sharing (I10) für das Absetzen und Abholen von Mitfahrenden verwendet, weil dafür nicht
+geparkt werden muss.
+\end{aufgabe}
+
+\subsection{Mittlere Reisezeiten}
+
+\begin{lstlisting}[firstnumber=220,title={\codetitle{step0\_data.py}{220}{231}}]
+def mean_nn_travel(locs, tau_car, tau_walk, car_share: float, k: int = 3) -> float:
+    """Line 22: mean travel time to the k nearest neighbors, mode mix car_share."""
+    locs = sorted(set(locs))
+    if len(locs) < 2:
+        return 0.0
+    vals = []
+    for M in (tau_car, tau_walk):
+        sub = M[np.ix_(locs, locs)].astype(float)
+        np.fill_diagonal(sub, np.inf)
+        kk = min(k, len(locs) - 1)
+        vals.append(np.sort(sub, axis=1)[:, :kk].mean())
+    return car_share * vals[0] + (1 - car_share) * vals[1]
+\end{lstlisting}
+\begin{aufgabe}
+Zeile 22: \textbf{Mittlere Reisezeit zu den $k=3$ nächsten Nachbarn}, gemischt nach Verkehrsmittel.
+Für die Menge $L$ der Job-Orte und eine Matrix $M\in\{\tau^{\mathrm{car}},\tau^{\mathrm{walk}}\}$
+sei $N_k(u)$ die Menge der $k$ nächsten anderen Orte von $u$:
+\[
+  \bar\tau_M = \frac{1}{|L|}\sum_{u\in L}\frac{1}{k}\sum_{v\in N_k(u)} M_{uv},
+  \qquad
+  \bar\tau = s\cdot\bar\tau_{\mathrm{car}} + (1-s)\cdot\bar\tau_{\mathrm{walk}},
+\]
+mit Autoanteil $s$. Die Diagonale wird auf $\infty$ gesetzt, damit ein Ort nicht sein eigener Nachbar ist.
+$\bar\tau$ schätzt die Fahrtzeit zum \emph{nächsten} Job einer Tour und geht in den Personalbedarf ein.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=234,title={\codetitle{step0\_data.py}{234}{244}}]
+def mean_pair_travel(locs, tau_car, tau_walk, car_share: float) -> float:
+    """Mean travel time over all pairs of locations, mode mix car_share.
+
+    Same measure as the "average distance" Ceschia et al. (Sec. 6.2, Table 1) use to rescale T0 and Tf.
+    """
+    locs = sorted(set(locs))
+    n = len(locs)
+    if n < 2:
+        return 0.0
+    vals = [M[np.ix_(locs, locs)].sum() / (n * (n - 1)) for M in (tau_car, tau_walk)]  # diagonal is 0
+    return car_share * vals[0] + (1 - car_share) * vals[1]
+\end{lstlisting}
+\begin{aufgabe}
+\textbf{Mittlere Reisezeit über alle Paare} ($n = |L|$, Diagonale ist 0):
+\[
+  \tau^{\mathrm{avg}} = s\cdot \frac{\sum_{u\ne v}\tau^{\mathrm{car}}_{uv}}{n(n-1)} + (1-s)\cdot\frac{\sum_{u\ne v}\tau^{\mathrm{walk}}_{uv}}{n(n-1)} .
+\]
+Entspricht der \glqq average distance\grqq{}, mit der Ceschia et al.\ die SA-Temperaturen auf neue Instanzen
+umrechnen (I7, siehe Abschnitt~\ref{sec:sa}).
+\end{aufgabe}
+
+\subsection{Personalbedarf $r_{d,t}$}
+
+\begin{lstlisting}[firstnumber=248,title={\codetitle{step0\_data.py}{248}{252}}]
+def slots_overlapping(lo: float, hi: float) -> list[int]:
+    """Slots t (0-based, [30t, 30t+30)) that intersect the interval [lo, hi]."""
+    t0 = max(0, int(lo // SLOT_LEN))
+    t1 = min(N_SLOTS - 1, int(math.ceil(hi / SLOT_LEN)) - 1)
+    return list(range(t0, max(t0, t1) + 1))
+\end{lstlisting}
+\begin{aufgabe}
+Liefert alle Slots $t$, deren Intervall $[30t, 30t+30)$ das Intervall $[lo,hi]$ schneidet:
+\[
+  T(lo,hi) = \Big\{\, \max\!\big(0,\lfloor lo/30\rfloor\big),\ \dots,\ \min\!\big(23,\lceil hi/30\rceil - 1\big) \Big\}
+\]
+(mindestens ein Slot). Wird für den Bedarf und für die kritischen Slots in Schritt 3 verwendet.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=255,title={\codetitle{step0\_data.py}{255}{267}}]
+def staffing_demand(jobs_by_day, tau_bar):
+    """Lines 23 to 29 (A18)."""
+    load = np.zeros((7, N_SLOTS))
+    qmax = np.zeros((7, N_SLOTS), dtype=int)
+    for d, J in jobs_by_day.items():
+        for j in J:
+            w = j.q * (j.p + tau_bar)
+            ts = slots_overlapping(j.a, j.b)
+            for t in ts:
+                load[d, t] += w / len(ts)
+                qmax[d, t] = max(qmax[d, t], j.q)
+    r = np.ceil(load / SLOT_LEN).astype(int)
+    return np.maximum(r, qmax)
+\end{lstlisting}
+\begin{aufgabe}
+Zeilen 23--29 (A18): \textbf{Personalbedarf} je Tag und Slot aus der Arbeitslast der Jobs.
+\begin{enumerate}[nosep]
+  \item Arbeitslast eines Jobs (Servicezeit + eine mittlere Anfahrt, mal Anzahl Pflegekräfte):
+        $w_j = q_j\,(p_j + \bar\tau)$.
+  \item Gleichmäßige Verteilung über die Slots seines Zeitfensters $T_j = T(a_j,b_j)$:
+        \[
+          L_{d,t} = \sum_{j\in J_d:\ t\in T_j} \frac{w_j}{|T_j|} \qquad [\text{Minuten}].
+        \]
+  \item Umrechnung in Köpfe (aufgerundet) mit Untergrenze für Doppelbesuche:
+        \[
+          r_{d,t} = \max\!\Big( \Big\lceil \frac{L_{d,t}}{30} \Big\rceil,\ \max_{j\in J_d:\ t\in T_j} q_j \Big).
+        \]
+\end{enumerate}
+Ungenauigkeiten dieser Schätzung werden später durch die Rückkopplung (Schritt 3) korrigiert.
+\end{aufgabe}
+
+\subsection{Gesamtfunktion \texttt{prepare} und Export}
+
+\begin{lstlisting}[firstnumber=271,title={\codetitle{step0\_data.py}{271}{283}}]
+def prepare(xlsx_path: str, prm: DataParams, n_nurses: int = 10, V: int = 4,
+            shifts_per_week: int = 5) -> Prepared:
+    rows = load_rows(xlsx_path, prm)
+    visits = build_visits(rows, prm)
+    jobs, nodes = build_jobs(visits, prm)
+    nodes = random_addresses(nodes, prm)
+    tau_car, tau_walk = travel_matrices(nodes, prm)
+    # I4: |K_d| is unknown before step 1, so the average staffing 10 * 5 / 7 is used
+    car_share = min(1.0, V / (n_nurses * shifts_per_week / 7))
+    tau_bar = mean_nn_travel([j.loc for j in jobs], tau_car, tau_walk, car_share)
+    by_day = {d: [j for j in jobs if j.day == d] for d in range(7)}
+    r = staffing_demand(by_day, tau_bar)
+    return Prepared(by_day, tau_car, tau_walk, r, tau_bar, nodes, drive_matrix(nodes, prm))
+\end{lstlisting}
+\begin{aufgabe}
+Führt Schritt 0 \textbf{in der richtigen Reihenfolge} aus: Zeilen $\to$ Besuche $\to$ Jobs/Knoten $\to$
+Adressen $\to$ Reisezeiten $\to$ $\bar\tau$ $\to$ Jobs je Tag $\to$ Bedarf. Da $K_d$ vor Schritt 1 noch
+unbekannt ist, wird für den Autoanteil die \emph{durchschnittliche} Besetzung verwendet (I4):
+\[
+  s = \min\!\Big(1,\ \frac{V}{10\cdot 5/7}\Big) = \frac{4}{7{,}14} \approx 0{,}56 .
+\]
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=286,title={\codetitle{step0\_data.py}{286}{288}}]
+def jobs_frame(prep: Prepared) -> pd.DataFrame:
+    rows = [vars(j) | {"weekday": DAYS[j.day]} for J in prep.jobs.values() for j in J]
+    return pd.DataFrame(rows)
+\end{lstlisting}
+\begin{aufgabe}
+Wandelt alle Jobs in einen \code{DataFrame} um (für \file{results/jobs.csv}); \code{vars(j)} liefert die
+Felder des Dataclass-Objekts, \code{|} ergänzt den Wochentagsnamen.
+\end{aufgabe}
+
+\clearpage
+% ============================================================================
+\section{Schritt 1: Schichtplanung (\texttt{step1\_shifts.py})}
+% ============================================================================
+
+\subsection{Das Optimierungsproblem}
+
+Schritt 1 entscheidet, welche Pflegekraft an welchem Tag welche Schicht arbeitet, sodass der Bedarf
+$r_{d,t}$ möglichst gut gedeckt ist. Mit der Abdeckungsmatrix $\mathrm{cov}_{s,t}$ (siehe unten) lautet das
+gemischt-ganzzahlige lineare Programm (MILP):
+
+\begin{modell}[Schichtplanungs-MILP]
+\begin{align}
+  \text{(Z1)}\quad \min\ & \sum_{d\in D}\sum_{t\in T} \big( c_u\, u_{d,t} + c_o\, o_{d,t} \big) \notag\\
+  \text{u.\,d.\,N.}\quad
+  \text{(N1)}\quad & \sum_{s\in S} x_{k,d,s} \;\le\; \mathrm{avail}_{k,d} && \forall k\in K,\ d\in D \notag\\
+  \text{(N2)}\quad & \sum_{k\in K}\sum_{s\in S} \mathrm{cov}_{s,t}\, x_{k,d,s} + u_{d,t} - o_{d,t} \;=\; r_{d,t} && \forall d\in D,\ t\in T \notag\\
+  \text{(N3)}\quad & n_{\min} \;\le\; \sum_{d\in D}\sum_{s\in S} x_{k,d,s} \;\le\; n_{\max} && \forall k\in K \notag\\
+  \text{(N4)}\quad & \sum_{d\in\{5,6\}}\sum_{s\in S} x_{k,d,s} \;\le\; 1 && \forall k\in K \quad(\text{optional}) \notag\\
+  & x_{k,d,s}\in\{0,1\},\qquad u_{d,t},\,o_{d,t}\ \ge 0 . \notag
+\end{align}
+\end{modell}
+
+\begin{itemize}[nosep]
+  \item (Z1) bestraft Unterdeckung ($c_u = 100$) viel stärker als Überdeckung ($c_o = 1$).
+  \item (N1) höchstens eine Schicht pro Tag, keine an Urlaubstagen.
+  \item (N2) Bilanz: eingeplante Köpfe + Fehlmenge $-$ Überschuss $=$ Bedarf.
+  \item (N3) Vertragsumfang: genau 5 Schichten pro Woche (A4).
+  \item (N4) faire Verteilung: höchstens eine Wochenendschicht pro Person.
+\end{itemize}
+Größe: $10\cdot7\cdot2 = 140$ Binärvariablen, $2\cdot 7\cdot 24 = 336$ stetige Variablen (zusammen 476);
+$70 + 168 + 20 + 10 = 268$ Nebenbedingungen. Da $u_{d,t}$ jede Lücke aufnehmen kann, ist das Modell zulässig,
+sobald (N1), (N3) und (N4) miteinander verträglich sind.
+
+\subsection{Ergebnis-Datenklasse}
+
+\begin{lstlisting}[firstnumber=12,title={\codetitle{step1\_shifts.py}{12}{24}}]
+@dataclass
+class ShiftPlan:
+    x: dict                    # x[k,d,s] in {0,1}
+    K: dict[int, list[int]]    # K_d
+    e: dict[int, dict[int, int]]   # e[d][k]
+    l: dict[int, dict[int, int]]   # l[d][k]
+    shift_of: dict[int, dict[int, str]]  # shift_of[d][k] = "M" | "A"
+    u: np.ndarray              # understaffing 7 x 24
+    o: np.ndarray              # overstaffing 7 x 24
+    U: float
+    status: str
+    log: list[str]
+    solver: str = ""
+\end{lstlisting}
+\begin{aufgabe}
+\code{ShiftPlan} speichert die Lösung in mehreren, für Schritt 2 bequemen Formen: die Rohwerte
+$x_{k,d,s}$, die Mengen $K_d$, Schichtbeginn/-ende $e_d[k]$, $l_d[k]$, das Schichtkürzel je Person und Tag,
+Unter-/Überdeckung je Slot, die Gesamtunterdeckung $U = \sum_{d,t}u_{d,t}$, den Solver-Status und ein
+Protokoll eventueller Relaxierungen.
+\end{aufgabe}
+
+\subsection{Abdeckungsmatrix}
+
+\begin{lstlisting}[firstnumber=27,title={\codetitle{step1\_shifts.py}{27}{30}}]
+def coverage() -> dict[tuple[str, int], int]:
+    """cov[s,t] = 1 if shift s fully covers slot t."""
+    return {(s, t): int(e <= t * SLOT_LEN and (t + 1) * SLOT_LEN <= l)
+            for s, (e, l) in SHIFTS.items() for t in range(N_SLOTS)}
+\end{lstlisting}
+\begin{aufgabe}
+Berechnet, ob Schicht $s$ den Slot $t$ \textbf{vollständig} abdeckt:
+\[
+  \mathrm{cov}_{s,t} = \mathbf 1\big[\, e_s \le 30t \ \land\ 30(t+1) \le l_s \,\big].
+\]
+Damit deckt M die Slots $0$--$15$ (08:00--16:00) und A die Slots $8$--$23$ (12:00--20:00) ab.
+\end{aufgabe}
+
+\subsection{Solverauswahl}
+
+\begin{lstlisting}[firstnumber=33,title={\codetitle{step1\_shifts.py}{33}{46}}]
+def _solver(name, msg, time_limit):
+    """Choose the solver: "gurobi", "cbc" or "auto" (Gurobi if installed, otherwise CBC, which comes with PuLP).
+
+    Gurobi runs via gurobipy (pip install gurobipy). Without a license, the restricted
+    pip license applies (max. 2000 variables and constraints); the model here has
+    476 variables and about 270 constraints and therefore fits.
+    """
+    if name != "cbc":
+        g = pulp.GUROBI(msg=msg, timeLimit=time_limit)
+        if g.available():
+            return g
+        if name == "gurobi":
+            raise RuntimeError("Gurobi not available: pip install gurobipy (and set up a license if needed)")
+    return pulp.PULP_CBC_CMD(msg=msg, timeLimit=time_limit)
+\end{lstlisting}
+\begin{aufgabe}
+Wählt den \textbf{MILP-Solver}. Bei \code{"auto"} wird zuerst Gurobi versucht (läuft auch mit der
+eingeschränkten pip-Lizenz, da das Modell klein ist), sonst CBC (in PuLP $<3$ enthalten).
+Wird \code{"gurobi"} explizit verlangt, aber nicht gefunden, bricht das Programm mit einer klaren Meldung ab.
+\end{aufgabe}
+
+\subsection{Modellaufbau (\texttt{\_build})}
+
+\begin{lstlisting}[firstnumber=49,title={\codetitle{step1\_shifts.py}{49}{57}}]
+def _build(r, prm: ShiftParams, n_min, weekend_max):
+    K, D, S, T = range(prm.n_nurses), range(7), list(SHIFTS), range(N_SLOTS)
+    avail = prm.avail or [[1] * 7 for _ in K]
+    cov = coverage()
+    m = pulp.LpProblem("ShiftPlanning", pulp.LpMinimize)
+    x = {k: {d: {s: pulp.LpVariable(f"x_{k}_{d}_{s}", cat="Binary") for s in S} for d in D} for k in K}
+    u = {d: {t: pulp.LpVariable(f"u_{d}_{t}", lowBound=0) for t in T} for d in D}
+    o = {d: {t: pulp.LpVariable(f"o_{d}_{t}", lowBound=0) for t in T} for d in D}
+    m += pulp.lpSum(prm.c_u * u[d][t] + prm.c_o * o[d][t] for d in D for t in T)        # (Z1)
+\end{lstlisting}
+\begin{aufgabe}
+Legt die Indexmengen $K, D, S, T$ an, setzt fehlende Verfügbarkeiten auf 1 und erzeugt die
+\textbf{Variablen} $x_{k,d,s}\in\{0,1\}$, $u_{d,t}\ge0$, $o_{d,t}\ge0$ als verschachtelte Dictionaries.
+Zeile 67 fügt die \textbf{Zielfunktion (Z1)} hinzu (in PuLP fügt \code{m += Ausdruck} ohne Vergleich die Zielfunktion hinzu).
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=58,title={\codetitle{step1\_shifts.py}{58}{71}}]
+    for k in K:
+        for d in D:
+            m += pulp.lpSum(x[k][d][s] for s in S) <= avail[k][d], f"N1_{k}_{d}"
+    for d in D:
+        for t in T:
+            m += (pulp.lpSum(cov[s, t] * x[k][d][s] for k in K for s in S)
+                  + u[d][t] - o[d][t] == int(r[d, t])), f"N2_{d}_{t}"
+    for k in K:
+        tot = pulp.lpSum(x[k][d][s] for d in D for s in S)
+        m += tot >= n_min, f"N3min_{k}"
+        m += tot <= prm.n_max, f"N3max_{k}"
+        if weekend_max is not None:
+            m += pulp.lpSum(x[k][d][s] for d in (5, 6) for s in S) <= weekend_max, f"N4_{k}"
+    return m, x, u, o
+\end{lstlisting}
+\begin{aufgabe}
+Fügt die \textbf{Nebenbedingungen} hinzu, jeweils mit eindeutigem Namen:
+\begin{itemize}[nosep]
+  \item Zeilen 68--70: (N1) je Person und Tag.
+  \item Zeilen 71--74: (N2) Bedarfsdeckung je Tag und Slot.
+  \item Zeilen 75--78: (N3) Unter- und Obergrenze der Wochenschichten.
+  \item Zeilen 79--80: (N4) nur, wenn \code{weekend_max} nicht \code{None} ist (Tage 5 und 6 = Sa, So).
+\end{itemize}
+\end{aufgabe}
+
+\subsection{Lösen mit automatischer Relaxierung (\texttt{solve\_shifts})}
+
+\begin{lstlisting}[firstnumber=74,title={\codetitle{step1\_shifts.py}{74}{90}}]
+def solve_shifts(r: np.ndarray, prm: ShiftParams, msg: bool = False) -> ShiftPlan:
+    log = []
+    n_min, wmax = prm.n_min, prm.weekend_max
+    while True:
+        m, x, u, o = _build(r, prm, n_min, wmax)
+        solver = _solver(prm.solver, msg, prm.time_limit)
+        m.solve(solver)
+        status = pulp.LpStatus[m.status]
+        if status in ("Optimal", "Not Solved") and m.sol_status in (1, 2):
+            break
+        # line 5: infeasible -> first remove (N4), then lower n_min
+        if wmax is not None:
+            log.append("infeasible: (N4) removed"); wmax = None
+        elif n_min > 0:
+            n_min -= 1; log.append(f"infeasible: n_min lowered to {n_min}")
+        else:
+            raise RuntimeError("shift model infeasible, check avail")
+\end{lstlisting}
+\begin{aufgabe}
+Löst das Modell in einer Schleife. Akzeptiert wird eine Lösung mit Status \glqq optimal\grqq{} oder
+\glqq zulässig, aber Zeitlimit erreicht\grqq{} (\code{sol_status} 1 bzw.\ 2). Ist das Modell unzulässig
+(Zeile 5 von Algorithmus 1), wird \textbf{schrittweise gelockert}:
+\begin{enumerate}[nosep]
+  \item zuerst (N4) entfernen,
+  \item dann $n_{\min}$ um 1 senken, bis zulässig,
+  \item bei $n_{\min}=0$ und weiterhin unzulässig: Fehler (Verfügbarkeiten prüfen).
+\end{enumerate}
+Jede Lockerung wird protokolliert und landet in \file{kpis.json}.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=92,title={\codetitle{step1\_shifts.py}{92}{103}}]
+    K, S = range(prm.n_nurses), list(SHIFTS)
+    xv = {(k, d, s): int(round(x[k][d][s].value() or 0)) for k in K for d in range(7) for s in S}
+    Kd, e, l, sh = {}, {}, {}, {}
+    for d in range(7):                                                               # lines 6 to 9
+        Kd[d], e[d], l[d], sh[d] = [], {}, {}, {}
+        for k in K:
+            for s in S:
+                if xv[k, d, s]:
+                    Kd[d].append(k); e[d][k], l[d][k] = SHIFTS[s]; sh[d][k] = s
+    uv = np.array([[u[d][t].value() or 0 for t in range(N_SLOTS)] for d in range(7)])
+    ov = np.array([[o[d][t].value() or 0 for t in range(N_SLOTS)] for d in range(7)])
+    return ShiftPlan(xv, Kd, e, l, sh, uv, ov, float(uv.sum()), status, log, type(solver).__name__)
+\end{lstlisting}
+\begin{aufgabe}
+Zeilen 6--9: \textbf{Auslesen der Lösung}. Für jeden Tag $d$:
+\[
+  K_d = \{k : \exists s\ x_{k,d,s}=1\},\qquad (e_k, l_k) = (e_s, l_s) \text{ für die gewählte Schicht } s.
+\]
+Außerdem werden $u$ und $o$ als $7\times24$-Arrays zurückgegeben sowie $U=\sum u_{d,t}$ und der Name des
+verwendeten Solvers.
+\end{aufgabe}
+
+\clearpage
+% ============================================================================
+\section{Schritt 2: Tourenplanung (\texttt{step2\_sa.py})}
+% ============================================================================
+
+\subsection{Problemstellung und Lösungsdarstellung}
+
+Für jeden Tag $d$ werden die in Schritt 1 eingeplanten Pflegekräfte $K_d$ auf die Jobs $J_d$ verteilt.
+Das Verfahren folgt dem Multi-Neighborhood Simulated Annealing von Ceschia et al.\ (2024) für die
+Home-Health-Care-Tourenplanung, erweitert um Schichtzeiten, Verkehrsmittelwahl, Car-Sharing,
+Gehzeitgrenze, Wartezeit und Betreuungskontinuität.
+
+\begin{lstlisting}[firstnumber=1,title={\codetitle{step2\_sa.py}{1}{10}}]
+"""Step 2: daily route planning with multi-neighborhood SA following Ceschia et al. (2024).
+
+Solution = (Pi, Theta, mu, ride):
+  Pi    list of job indices 0..n-1 (global order)
+  Theta list, Theta[j] = (c1,) or (c1, c2), entries are caregiver indices 0..m-1
+  mu    list, mu[k] = 0 (car) or 1 (walk)
+  ride  list, ride[k] = driver of walker k (car sharing, I10) or -1
+Within a day, caregivers are numbered locally 0..m-1; nurse_ids maps them
+to the global number from step 1.
+"""
+\end{lstlisting}
+\begin{aufgabe}
+Beschreibt die \textbf{indirekte Lösungsdarstellung}. Eine Lösung ist ein Quadrupel $(\Pi,\Theta,\mu,\omega)$:
+\begin{itemize}[nosep]
+  \item $\Pi$: eine globale Reihenfolge aller Jobs des Tages. Jede Pflegekraft besucht ihre Jobs in der
+        Reihenfolge, in der sie in $\Pi$ vorkommen.
+  \item $\Theta_j$: ein- oder zweielementiges Tupel der zugeordneten Pflegekräfte.
+  \item $\mu_k$: Auto (0) oder zu Fuß (1).
+  \item $\omega_k$: Fahrer, der Fußgänger $k$ zu Schichtbeginn absetzt und am Ende abholt, oder $-1$.
+\end{itemize}
+Startzeiten, Touren und Kosten ergeben sich daraus deterministisch durch den \textbf{Decoder}
+(Abschnitt~\ref{sec:decode}). Der Vorteil: Die Nachbarschaften des SA müssen nur diese einfachen Listen
+ändern, die Zeitplanung übernimmt immer derselbe Decoder.
+\end{aufgabe}
+
+\begin{modell}[Optimierungsproblem je Tag]
+\begin{align*}
+  \min_{\Pi,\Theta,\mu,\omega}\ f \;=\;&
+  w_1 \sum_k \TT_k + w_2 \sum_{(j,c)} \mathrm{td}^+_{jc} + w_3 \max_{(j,c)} \mathrm{td}^+_{jc} + w_4 \sum_k \OT_k\\
+  &+ w_{\mathrm{walk}}\,E^{\mathrm{walk}} + w_{\mathrm{wait}} \sum_k W_k + w_{\mathrm{cont}}\,F
+\end{align*}
+\vspace{-0.8em}
+\begin{align*}
+\text{u.\,d.\,N.}\quad
+ & |\Theta_j| = q_j,\ \ \Theta_j \subseteq E_j && \forall j\in J_d \quad\text{(Eignung, A15)}\\
+ & |\{k : \mu_k = \text{CAR}\}| \le V && \text{(Autos, A13)}\\
+ & \omega_k = c \ne -1 \ \Rightarrow\ \mu_k=\text{WALK},\ \mu_{c}=\text{CAR},\ e_{c}=e_k && \text{(Car-Sharing, I10)}\\
+ & |\{k : \omega_{k} = c\}| \le 3 && \forall c \quad \text{(Plätze im Auto)}\\
+ & s_{jc} \ge a_j,\quad \text{Doppelbesuch: } s_{j c_1}=s_{j c_2} && \text{(Zeitfenster, Synchronisation)}
+\end{align*}
+mit Reisezeit $\TT_k$, Verspätung $\mathrm{td}_{jc} = s_{jc}+p_j-b_j$, Überstunden $\OT_k$, Gehzeit über dem
+Limit $E^{\mathrm{walk}}$, Wartezeit $W_k$ und Anzahl der Besuche außerhalb des Kernteams $F$. Verspätung,
+Überstunden, Gehzeitgrenze, Wartezeit und Kontinuität sind \emph{weiche} Restriktionen (in $f$ bestraft).
+\end{modell}
+
+\begin{lstlisting}[firstnumber=22,title={\codetitle{step2\_sa.py}{22}{22}}]
+CAR, WALK = 0, 1
+\end{lstlisting}
+\begin{aufgabe}
+Symbolische Konstanten für das Verkehrsmittel. Da \code{tau = (tau_car, tau_walk)} ist, wählt
+\code{tau[mu[k]]} direkt die passende Matrix.
+\end{aufgabe}
+
+\subsection{Tagesinstanz (\texttt{DayInstance})}
+
+\begin{lstlisting}[firstnumber=25,title={\codetitle{step2\_sa.py}{25}{38}}]
+@dataclass
+class DayInstance:
+    day: int
+    jobs: list[Job]
+    nurse_ids: list[int]        # global caregiver no. per local index
+    e: list[int]
+    l: list[int]
+    tau: tuple                  # (tau_car, tau_walk) as nested lists (faster than numpy indexing)
+    V: int
+    elig: list[list[int]] = field(default_factory=list)
+    critical: list[bool] = field(default_factory=list)
+    tau_avg: float = 0.0        # mean travel time over all pairs, used to scale the temperature (A19)
+    drive: list = field(default_factory=list)   # pure driving time without parking (I10)
+    pref: list = field(default_factory=list)    # I13: per job the local caregivers of the patient's core team
+\end{lstlisting}
+\begin{aufgabe}
+Enthält alle Daten eines Tages für das SA: Jobs, globale IDs der eingeplanten Pflegekräfte
+(\code{nurse_ids[k_lokal] = k_global}), Schichtzeiten, Reisezeitmatrizen als \textbf{verschachtelte Python-Listen}
+(Einzelzugriffe sind dort schneller als auf NumPy-Arrays, was bei $10^5$--$10^6$ Decoder-Aufrufen zählt),
+Anzahl Autos, Eignungslisten, Kritikalitäts-Flags, $\tau^{\mathrm{avg}}$, Fahrzeitmatrix und
+Kernteams.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=40,title={\codetitle{step2\_sa.py}{40}{55}}]
+    @classmethod
+    def build(cls, day, jobs, nurse_ids, e, l, tau_car, tau_walk, V, tau_drive=None):
+        inst = cls(day, jobs, nurse_ids, e, l, (tau_car.tolist(), tau_walk.tolist()), V)
+        inst.drive = (tau_drive if tau_drive is not None else tau_car).tolist()
+        m = len(nurse_ids)
+        for j in jobs:
+            # A15: k is eligible for j if e_k <= b_j - p_j (latest start) and a_j + p_j <= l_k
+            el = [k for k in range(m) if e[k] <= j.b - j.p and j.a + j.p <= l[k]]
+            crit = len(el) < j.q
+            if crit:                                     # INITIAL line 3: signal for step 3
+                el = list(range(m))
+            inst.elig.append(el)
+            inst.critical.append(crit)
+        share = min(1.0, V / m) if m else 0.0
+        inst.tau_avg = mean_pair_travel([j.loc for j in jobs], tau_car, tau_walk, share)
+        return inst
+\end{lstlisting}
+\begin{aufgabe}
+Baut die Instanz auf und berechnet für jeden Job die \textbf{Menge der geeigneten Pflegekräfte} (A15, I8):
+\[
+  E_j = \{\, k : e_k \le b_j - p_j \ \land\ a_j + p_j \le l_k \,\}.
+\]
+Die Pflegekraft muss also spätestens zum letztmöglichen Beginn $b_j-p_j$ im Dienst sein und darf nicht vor
+dem frühestmöglichen Ende $a_j+p_j$ Feierabend haben. Gilt $|E_j| < q_j$, ist der Job \textbf{kritisch}: Er wird
+dann probeweise für alle Pflegekräfte freigegeben (damit das SA überhaupt eine Lösung findet) und in
+Schritt 3 als Signal für zusätzlichen Personalbedarf verwendet. Zum Schluss wird
+$\tau^{\mathrm{avg}}$ mit dem tatsächlichen Autoanteil $s=\min(1, V/m)$ des Tages berechnet (für die Temperatur des SA).
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=57,title={\codetitle{step2\_sa.py}{57}{61}}]
+    def set_pools(self, pools: dict):
+        """I13: pools = {patient: set of global caregiver ids}; empty dict disables the penalty."""
+        loc = {g: k for k, g in enumerate(self.nurse_ids)}
+        self.pref = [frozenset(loc[g] for g in pools.get(j.patient, ()) if g in loc) for j in self.jobs] \
+            if pools else []
+\end{lstlisting}
+\begin{aufgabe}
+I13: Übersetzt die Kernteams (Patient $\to$ Menge globaler Pflegekraft-IDs) in \textbf{lokale} Indizes
+dieses Tages und speichert für jeden Job $j$ die Menge $P_j$ der Kernteam-Mitglieder, die an diesem Tag
+arbeiten. Ein leeres Dictionary schaltet die Kontinuitätsstrafe ab.
+\end{aufgabe}
+
+\subsection{Ergebnis-Datenklasse}
+
+\begin{lstlisting}[firstnumber=64,title={\codetitle{step2\_sa.py}{64}{74}}]
+@dataclass
+class Result:
+    cost: float
+    Pi: list
+    Theta: list
+    mu: list
+    routes: list          # routes[k] = [(job_idx, start), ...] of local caregiver k
+    kpi: dict
+    tard: dict            # (job_idx, k) -> tardiness
+    OT: list
+    ride: list = field(default_factory=list)
+\end{lstlisting}
+\begin{aufgabe}
+\code{Result} speichert die beste Lösung eines SA-Laufs: Kosten $f$, die Lösung $(\Pi,\Theta,\mu,\omega)$,
+die decodierten Touren (Pflegekraft $\to$ Liste von (Job, Startzeit)), KPIs, Verspätung je
+(Job, Pflegekraft) und Überstunden je Pflegekraft.
+\end{aufgabe}
+
+\subsection{Car-Sharing: Absetzen zu Schichtbeginn (\texttt{\_drop\_off})}
+
+\begin{lstlisting}[firstnumber=78,title={\codetitle{step2\_sa.py}{78}{104}}]
+def _drop_off(inst, Pi, Theta, ride, time, pos, TT, prm):
+    """I10, start of shift: each driver takes his riders from the depot to their first patient
+    (in the order of their first job in Pi), then starts his own route from the last drop point.
+    Riders without jobs stay at home. Returns {driver: [riders]}."""
+    first = {}
+    for i, j in enumerate(Pi):
+        for c in Theta[j]:
+            if c not in first:
+                first[c] = (i, inst.jobs[j].loc)
+    groups = {}
+    for r, d in enumerate(ride):
+        if d >= 0 and r in first:
+            groups.setdefault(d, []).append(r)
+    drive = inst.drive
+    for d, rs in groups.items():
+        rs.sort(key=lambda r: first[r][0])
+        t, p = inst.e[d], 0
+        for r in rs:
+            loc = first[r][1]
+            if loc != p:
+                t += drive[p][loc] + prm.drop_time
+                p = loc
+            TT[r] += t - inst.e[r]                     # time in the car
+            time[r], pos[r] = t, loc
+        TT[d] += t - inst.e[d]
+        time[d], pos[d] = t, p
+    return groups
+\end{lstlisting}
+\begin{aufgabe}
+I10: Zu Schichtbeginn fährt jeder Fahrer $c$ seine Mitfahrenden vom Depot zu deren \textbf{erstem Patienten}.
+\begin{enumerate}[nosep]
+  \item \code{first[k]}: Position in $\Pi$ und Ort des ersten Jobs jeder Pflegekraft.
+  \item Mitfahrende ohne Jobs bleiben zu Hause und werden ignoriert.
+  \item Pro Fahrer werden die Mitfahrenden nach der Reihenfolge ihres ersten Jobs abgesetzt. Für jeden
+        Halt an einem neuen Ort $\ell$:
+        \[
+          t \leftarrow t + \tau^{\mathrm{drive}}_{p,\ell} + \text{drop\_time},\qquad
+          \TT_r \mathrel{+}= t - e_r,\qquad \text{time}_r = t,\ \text{pos}_r = \ell .
+        \]
+  \item Der Fahrer startet seine eigene Tour am letzten Absetzpunkt; seine Fahrzeit $t - e_c$ zählt als Reisezeit.
+\end{enumerate}
+Da Mitfahrende bereits an ihrem ersten Patienten stehen, ist die erste Strecke im Decoder dann 0.
+\end{aufgabe}
+
+\subsection{Car-Sharing: Abholen zum Schichtende (\texttt{\_pick\_up})}
+
+\begin{lstlisting}[firstnumber=107,title={\codetitle{step2\_sa.py}{107}{132}}]
+def _pick_up(inst, d, rs, time, pos, TT, ret, OT, W, prm):
+    """I10, end of shift: the driver collects his riders (in the order they finish, waiting if
+    needed) and drives everyone back to the depot. Sets ret, OT and travel time for the group;
+    adds the waiting time of driver and riders to W (I12)."""
+    drive, car = inst.drive, inst.tau[CAR]
+    t, p = time[d], pos[d]
+    pick = {}
+    for r in sorted(rs, key=lambda r: time[r]):
+        if pos[r] != p:
+            t += drive[p][pos[r]] + prm.drop_time
+            TT[d] += drive[p][pos[r]] + prm.drop_time
+            p = pos[r]
+        if time[r] > t:                                  # driver waits for the rider
+            W[d] += time[r] - t
+            t = time[r]
+        else:                                            # rider waits for the driver
+            W[r] += t - time[r]
+        pick[r] = t
+    back = car[p][0]
+    t += back
+    TT[d] += back
+    for k in [d] + rs:
+        if k != d:
+            TT[k] += t - pick[k]
+        ret[k] = t
+        OT[k] = max(0.0, t - inst.l[k])
+\end{lstlisting}
+\begin{aufgabe}
+I10: Nach seinem letzten Besuch sammelt der Fahrer die Mitfahrenden \textbf{in der Reihenfolge ihres Feierabends}
+ein und fährt alle zum Depot zurück.
+\begin{itemize}[nosep]
+  \item Fahrt zum Mitfahrer: $t \mathrel{+}= \tau^{\mathrm{drive}}_{p,\mathrm{pos}_r} + \text{drop\_time}$ (zählt beim Fahrer als Reisezeit).
+  \item Wartezeit (I12): Ist der Mitfahrer noch nicht fertig, wartet der Fahrer
+        ($W_c \mathrel{+}= \mathrm{time}_r - t$), sonst wartet der Mitfahrer ($W_r \mathrel{+}= t - \mathrm{time}_r$).
+  \item Rückfahrt zum Depot mit $\tau^{\mathrm{car}}_{p,0}$ (inkl. Parken).
+  \item Für alle in der Gruppe: Rückkehrzeit $\mathrm{ret}_k = t$,
+        $\OT_k = \max(0,\ t - l_k)$; Mitfahrende bekommen die Zeit im Auto als Reisezeit
+        $\TT_r \mathrel{+}= t - \mathrm{pick}_r$.
+\end{itemize}
+\end{aufgabe}
+
+\subsection{Der Decoder (\texttt{decode})}
+\label{sec:decode}
+
+Der Decoder ist die \textbf{zentrale Bewertungsfunktion}: Er wird in jeder SA-Iteration aufgerufen, berechnet
+aus $(\Pi,\Theta,\mu,\omega)$ die Startzeiten aller Besuche und daraus die Kosten $f$. Er wird in sechs Teilen
+erklärt.
+
+\subsubsection*{Teil 1: Initialisierung}
+
+\begin{lstlisting}[firstnumber=135,title={\codetitle{step2\_sa.py}{135}{152}}]
+def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = False):
+    """Scheduling procedure (FUNCTION DECODE). full=True additionally returns routes and KPIs."""
+    jobs, tau = inst.jobs, inst.tau
+    m = len(inst.e)
+    time = list(inst.e)
+    pos = [0] * m
+    TT = [0] * m
+    tmat = [tau[mu[k]] for k in range(m)]
+    groups = _drop_off(inst, Pi, Theta, ride, time, pos, TT, prm) if any(r >= 0 for r in ride) else {}
+    sum_t = 0.0
+    max_t = 0.0
+    walk_ex = 0.0                                        # I11: walking minutes above max_walk
+    mw = prm.max_walk
+    wait = [0.0] * m                                     # I12: idle time within the route
+    pref = inst.pref                                     # I13: core team per job (empty = disabled)
+    foreign = 0
+    routes = [[] for _ in range(m)] if full else None
+    tard = {} if full else None
+\end{lstlisting}
+\begin{aufgabe}
+Jede Pflegekraft $k$ startet zum Schichtbeginn am Depot: $\mathrm{time}_k = e_k$, $\mathrm{pos}_k=0$,
+$\TT_k = 0$. \code{tmat[k]} ist die Reisezeitmatrix gemäß $\mu_k$. Falls Car-Sharing aktiv ist, verschiebt
+\code{_drop_off} Startzeit und -ort der Beteiligten. Anschließend werden die Akkumulatoren für Verspätung
+(Summe, Maximum), Gehzeit über Limit, Wartezeit und Fremdbesuche initialisiert. Mit \code{full=True} werden
+zusätzlich die Touren und Verspätungen je Besuch gespeichert (nur für die Endauswertung, weil langsamer).
+\end{aufgabe}
+
+\subsubsection*{Teil 2: Startzeiten berechnen (Einzel- und Doppelbesuche)}
+
+\begin{lstlisting}[firstnumber=153,title={\codetitle{step2\_sa.py}{153}{168}}]
+    for j in Pi:
+        jb = jobs[j]
+        th = Theta[j]
+        c1 = th[0]
+        loc = jb.loc
+        d1 = tmat[c1][pos[c1]][loc]
+        arr1 = time[c1] + d1
+        s1 = arr1 if arr1 > jb.a else jb.a
+        if jb.q == 2:
+            c2 = th[1]
+            d2 = tmat[c2][pos[c2]][loc]
+            arr2 = time[c2] + d2
+            s1 = max(s1, arr2)                          # double visit: both start together, the earlier one waits
+            pairs = ((c1, s1, d1, arr1), (c2, s1, d2, arr2))
+        else:
+            pairs = ((c1, s1, d1, arr1),)
+\end{lstlisting}
+\begin{aufgabe}
+Die Jobs werden in der Reihenfolge $\Pi$ abgearbeitet. Für die erste Pflegekraft $c_1$:
+\[
+  \mathrm{arr}_1 = \mathrm{time}_{c_1} + \tau^{\mu_{c_1}}_{\mathrm{pos}_{c_1},\,\mathrm{loc}_j},\qquad
+  s_1 = \max(\mathrm{arr}_1,\ a_j)
+\]
+(Beginn vor $a_j$ ist nicht erlaubt; die Pflegekraft wartet). Bei einem \textbf{Doppelbesuch} ($q_j=2$)
+mit zweiter Pflegekraft $c_2$ beginnen beide \textbf{gleichzeitig}; wer zuerst da ist, wartet:
+\[
+  s_1 = s_2 = \max(\mathrm{arr}_1,\ \mathrm{arr}_2,\ a_j).
+\]
+\end{aufgabe}
+
+\subsubsection*{Teil 3: Buchführung je Besuch}
+
+\begin{lstlisting}[firstnumber=169,title={\codetitle{step2\_sa.py}{169}{186}}]
+        for c, s, dd, arr in pairs:
+            if pref and c not in pref[j]:
+                foreign += 1                            # I13: visit by a non-core caregiver
+            TT[c] += dd
+            if dd > mw and mu[c] == WALK:
+                walk_ex += dd - mw
+            td = s + jb.p - jb.b                        # I8: visit must END by b_j
+            if td > 0:
+                sum_t += td
+                if td > max_t:
+                    max_t = td
+            time[c] = s + jb.p
+            pos[c] = loc
+            if s > arr:
+                wait[c] += s - arr                      # I12: early arrival or waiting for the partner
+            if full:
+                routes[c].append((j, s))
+                tard[(j, c)] = max(0.0, td)
+\end{lstlisting}
+\begin{aufgabe}
+Für jede beteiligte Pflegekraft $c$ mit Startzeit $s$, Anfahrt $dd$ und Ankunft $\mathrm{arr}$:
+\begin{align*}
+  F &\mathrel{+}= \mathbf 1[c\notin P_j] && \text{(I13, nur wenn Kernteams gesetzt)}\\
+  \TT_c &\mathrel{+}= dd && \text{(Reisezeit)}\\
+  E^{\mathrm{walk}} &\mathrel{+}= \max(0,\ dd - 20)\ \text{ falls } \mu_c = \text{WALK} && \text{(I11)}\\
+  \mathrm{td}_{jc} &= s + p_j - b_j && \text{(I8: Ende bis } b_j)\\
+  \textstyle\sum \mathrm{td}^+ &\mathrel{+}= \max(0,\mathrm{td}_{jc}),\quad \max\mathrm{td}^+ \leftarrow \max(\max\mathrm{td}^+,\ \mathrm{td}_{jc}) && \text{(Verspätung)}\\
+  W_c &\mathrel{+}= s - \mathrm{arr} && \text{(I12: Warten)}\\
+  \mathrm{time}_c &= s + p_j,\quad \mathrm{pos}_c = \mathrm{loc}_j .
+\end{align*}
+\end{aufgabe}
+
+\begin{hinweis}
+Bei Doppelbesuchen wird die Verspätung \textbf{je Pflegekraft} gezählt, also doppelt in die Summe
+$\sum\mathrm{td}^+$ aufgenommen. Das ist konsistent mit der Sicht \glqq Verspätung je Besuch einer
+Pflegekraft\grqq{}, sollte bei der Interpretation des KPIs \code{tard_sum} aber bekannt sein.
+\end{hinweis}
+
+\subsubsection*{Teil 4: Rückfahrt und Überstunden}
+
+\begin{lstlisting}[firstnumber=187,title={\codetitle{step2\_sa.py}{187}{204}}]
+    OT = [0.0] * m
+    ret = [0.0] * m
+    in_group = set()
+    for d, rs in groups.items():                         # I10: shared return trip
+        _pick_up(inst, d, rs, time, pos, TT, ret, OT, wait, prm)
+        in_group.update([d, *rs])
+    for k in range(m):                                   # return trip to the depot
+        if k in in_group:
+            continue
+        if pos[k] == 0 and time[k] == inst.e[k]:
+            ret[k] = inst.e[k]                           # empty route
+            continue
+        back = tmat[k][pos[k]][0]
+        TT[k] += back
+        if back > mw and mu[k] == WALK:
+            walk_ex += back - mw
+        ret[k] = time[k] + back
+        OT[k] = max(0.0, ret[k] - inst.l[k])
+\end{lstlisting}
+\begin{aufgabe}
+Zuerst werden die Car-Sharing-Gruppen mit \code{_pick_up} zurückgebracht. Alle übrigen Pflegekräfte fahren
+bzw.\ gehen allein zum Depot zurück:
+\[
+  \mathrm{ret}_k = \mathrm{time}_k + \tau^{\mu_k}_{\mathrm{pos}_k,0},\qquad
+  \OT_k = \max(0,\ \mathrm{ret}_k - l_k) \quad (\text{A14}).
+\]
+Pflegekräfte ohne Jobs (noch am Depot zur Schichtbeginnzeit) haben eine leere Tour ohne Kosten.
+Auch der Rückweg zu Fuß unterliegt der Gehzeitgrenze (I11).
+\end{aufgabe}
+
+\subsubsection*{Teil 5: Zielfunktion}
+
+\begin{lstlisting}[firstnumber=205,title={\codetitle{step2\_sa.py}{205}{209}}]
+    wait_sum = sum(wait)
+    cost = (prm.w1 * sum(TT) + prm.w2 * sum_t + prm.w3 * max_t + prm.w4 * sum(OT)
+            + prm.w_walk * walk_ex + prm.w_wait * wait_sum + prm.w_cont * foreign)
+    if not full:
+        return cost, None
+\end{lstlisting}
+\begin{aufgabe}
+Berechnet die \textbf{Zielfunktion}:
+\begin{align*}
+  f = {} & w_1 \sum_k \TT_k + w_2 \sum \mathrm{td}^+ + w_3 \max \mathrm{td}^+ + w_4 \sum_k \OT_k\\
+      & + w_{\mathrm{walk}}\,E^{\mathrm{walk}} + w_{\mathrm{wait}}\sum_k W_k + w_{\mathrm{cont}}\,F .
+\end{align*}
+Mit den Standardwerten: $w_1=\dots=w_4=\frac14$, $w_{\mathrm{walk}}=10$, $w_{\mathrm{wait}}=\frac18$,
+$w_{\mathrm{cont}}=2$ (im 1.~Durchlauf ist $F=0$, weil noch keine Kernteams gesetzt sind).
+Im Normalfall (\code{full=False}) gibt der Decoder hier nur die Kosten zurück.
+\end{aufgabe}
+
+\subsubsection*{Teil 6: Kennzahlen (nur bei \texttt{full=True})}
+
+\begin{lstlisting}[firstnumber=210,title={\codetitle{step2\_sa.py}{210}{234}}]
+    service = [sum(jobs[j].p for j, _ in routes[k]) for k in range(m)]
+    shift_len = [inst.l[k] - inst.e[k] for k in range(m)]
+    no = [g + 1 for g in inst.nurse_ids]                 # caregiver numbers 1..10 as in the output files
+    kpi = {
+        "cost": cost,
+        "travel_total": sum(TT),
+        "travel_per_nurse": {no[k]: TT[k] for k in range(m)},
+        "tard_sum": sum_t,
+        "tard_max": max_t,
+        "OT_total": sum(OT),
+        "walk_excess": walk_ex,
+        "OT_per_nurse": {no[k]: OT[k] for k in range(m)},
+        "wait_total": wait_sum,
+        "wait_per_nurse": {no[k]: wait[k] for k in range(m)},
+        "foreign_visits": foreign if pref else None,
+        "caregiver_visits": sum(jb.q for jb in jobs),
+        "util_per_nurse": {no[k]: (service[k] + TT[k]) / shift_len[k] for k in range(m)},
+        "car_nurses": [no[k] for k in range(m) if mu[k] == CAR],
+        "ride_with": {no[r]: no[d] for d, rs in groups.items() for r in rs},   # rider -> driver
+        "n_jobs": len(jobs),
+        "n_nurses": m,
+        "n_critical": sum(inst.critical),
+        "return": {no[k]: ret[k] for k in range(m)},
+    }
+    return cost, {"routes": routes, "tard": tard, "OT": OT, "kpi": kpi, "TT": TT}
+\end{lstlisting}
+\begin{aufgabe}
+Berechnet \textbf{KPIs} für die Ausgabe: Reisezeit (gesamt/je Pflegekraft), Verspätung, Überstunden,
+Gehzeit über Limit, Wartezeit, Fremdbesuche, Anzahl Pflegekraft-Besuche $\sum_j q_j$, Autonutzer,
+Mitfahrten, Rückkehrzeiten sowie die \textbf{Auslastung}
+\[
+  \mathrm{util}_k = \frac{\sum_{j \in R_k} p_j + \TT_k}{l_k - e_k}.
+\]
+Schlüssel sind die Pflegekraft-Nummern 1--10, wie in allen Ausgabedateien.
+\end{aufgabe}
+
+\subsection{Startlösung (\texttt{initial})}
+
+\begin{lstlisting}[firstnumber=238,title={\codetitle{step2\_sa.py}{238}{245}}]
+def initial(inst: DayInstance, prm: SAParams, rng: random.Random):
+    n, m = len(inst.jobs), len(inst.e)
+    Pi = list(range(n))
+    rng.shuffle(Pi)
+    Theta = [tuple(rng.sample(inst.elig[j], inst.jobs[j].q)) for j in range(n)]
+    cars = set(rng.sample(range(m), min(inst.V, m)))
+    mu = [CAR if k in cars else WALK for k in range(m)]
+    return Pi, Theta, mu, [-1] * m                       # no car sharing at the start
+\end{lstlisting}
+\begin{aufgabe}
+Erzeugt eine \textbf{zufällige Startlösung} (wie bei Ceschia et al.):
+\begin{itemize}[nosep]
+  \item $\Pi$: zufällige Permutation,
+  \item $\Theta_j$: $q_j$ zufällige, \emph{verschiedene} geeignete Pflegekräfte aus $E_j$,
+  \item $\mu$: $\min(V,m)$ zufällige Pflegekräfte bekommen ein Auto, alle anderen gehen zu Fuß,
+  \item $\omega$: zu Beginn kein Car-Sharing.
+\end{itemize}
+\end{aufgabe}
+
+\subsection{Nachbarschaften (\texttt{random\_move})}
+
+\begin{lstlisting}[firstnumber=249,title={\codetitle{step2\_sa.py}{249}{250}}]
+def _route_of(inst, Pi, Theta, k):
+    return [j for j in Pi if k in Theta[j]]
+\end{lstlisting}
+\begin{aufgabe}
+Hilfsfunktion: Tour $R_k$ der Pflegekraft $k$ = Jobs, an denen $k$ beteiligt ist, in der Reihenfolge von $\Pi$.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=253,title={\codetitle{step2\_sa.py}{253}{259}}]
+def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_tries: int = 20):
+    """Returns a neighboring solution (new lists), or None if no valid move was found."""
+    Pi, Theta, mu, ride = sol
+    n, m = len(Pi), len(mu)
+    jobs, elig = inst.jobs, inst.elig
+    for _ in range(max_tries):
+        z = rng.random()
+\end{lstlisting}
+\begin{aufgabe}
+Erzeugt eine \textbf{zufällige Nachbarlösung}. Eine Zufallszahl $z\sim\mathcal U(0,1)$ wählt die
+Nachbarschaft:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Nachbarschaft & Intervall von $z$ & Wahrscheinlichkeit \\
+\midrule
+SwapPatients (SP) & $[0,\ 0{,}04)$ & 4\,\% \\
+InRouteSwap (IRS) & $[0{,}04,\ 0{,}08)$ & 4\,\% \\
+ChangeMode (CM) & $[0{,}08,\ 0{,}12)$, nur falls $m > V$ & 4\,\% \\
+AssignRide (AR) & $[0{,}12,\ 0{,}16)$ & 4\,\% \\
+MovePatient (MP) & sonst & 84\,\% (88\,\% falls $m\le V$) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Bei $m\le V$ haben alle ein Auto; AR-Züge finden dann keinen Fußgänger und werden ebenfalls neu gezogen.
+Ist ein Zug unzulässig oder ein Null-Zug, wird bis zu 20-mal neu gezogen (I6); danach wird \code{None}
+zurückgegeben. Alle Züge erzeugen \emph{neue} Listen (Kopien), die alte Lösung bleibt unverändert.
+\end{aufgabe}
+
+\subsubsection*{SwapPatients (SP)}
+
+\begin{lstlisting}[firstnumber=260,title={\codetitle{step2\_sa.py}{260}{275}}]
+        if z < prm.sigma_SP:                                            # SwapPatients
+            j1, j2 = rng.sample(range(n), 2)
+            if jobs[j1].q != jobs[j2].q:
+                continue
+            cs = rng.random() < 0.5
+            t1, t2 = Theta[j2], Theta[j1]                               # j1 takes over the caregivers of j2
+            if cs and len(t1) == 2:
+                t1, t2 = t1[::-1], t2[::-1]                             # crosswise
+            if any(c not in elig[j1] for c in t1) or any(c not in elig[j2] for c in t2):
+                continue
+            nPi = Pi[:]
+            i1, i2 = nPi.index(j1), nPi.index(j2)
+            nPi[i1], nPi[i2] = j2, j1
+            nTh = Theta[:]
+            nTh[j1], nTh[j2] = t1, t2
+            return nPi, nTh, mu, ride
+\end{lstlisting}
+\begin{aufgabe}
+Wählt zwei Jobs $j_1, j_2$ mit gleichem $q$ und \textbf{tauscht} sowohl ihre Positionen in $\Pi$ als auch
+ihre Pflegekräfte: $\Theta'_{j_1} = \Theta_{j_2}$, $\Theta'_{j_2} = \Theta_{j_1}$. Bei Doppelbesuchen
+wird mit Wahrscheinlichkeit $\frac12$ \glqq über Kreuz\grqq{} getauscht (Reihenfolge der Pflegekräfte
+umgedreht). Der Zug wird verworfen, wenn eine Pflegekraft für den neuen Job nicht geeignet ist.
+\end{aufgabe}
+
+\subsubsection*{InRouteSwap (IRS)}
+
+\begin{lstlisting}[firstnumber=276,title={\codetitle{step2\_sa.py}{276}{285}}]
+        if z < prm.sigma_SP + prm.sigma_IRS:                            # InRouteSwap
+            k = rng.randrange(m)
+            R = _route_of(inst, Pi, Theta, k)
+            if len(R) < 2:
+                continue
+            ja, jb = rng.sample(R, 2)
+            nPi = Pi[:]
+            ia, ib = nPi.index(ja), nPi.index(jb)
+            nPi[ia], nPi[ib] = jb, ja
+            return nPi, Theta, mu, ride
+\end{lstlisting}
+\begin{aufgabe}
+Wählt eine Pflegekraft $k$ mit mindestens zwei Jobs und \textbf{tauscht zwei Jobs ihrer Tour} in $\Pi$.
+Die Zuordnung $\Theta$ bleibt gleich, es ändert sich nur die Besuchsreihenfolge.
+\end{aufgabe}
+
+\subsubsection*{ChangeMode (CM)}
+
+\begin{lstlisting}[firstnumber=286,title={\codetitle{step2\_sa.py}{286}{298}}]
+        if z < prm.sigma_SP + prm.sigma_IRS + prm.sigma_CM and m > inst.V:   # ChangeMode (A20)
+            cars = [k for k in range(m) if mu[k] == CAR]
+            walks = [k for k in range(m) if mu[k] == WALK]
+            if not cars or not walks:
+                continue
+            k1, k2 = rng.choice(cars), rng.choice(walks)
+            nmu = mu[:]
+            nmu[k1], nmu[k2] = WALK, CAR
+            # I10: k2 now drives; riders of k1 move to k2 if same shift, otherwise walk
+            same = inst.e[k1] == inst.e[k2]
+            nride = [(k2 if same else -1) if d == k1 else d for d in ride]
+            nride[k2] = -1
+            return Pi, Theta, nmu, nride
+\end{lstlisting}
+\begin{aufgabe}
+A20: Eine Pflegekraft $k_1$ mit Auto \textbf{gibt das Auto an} einen Fußgänger $k_2$ ab
+($\mu'_{k_1}=\text{WALK}$, $\mu'_{k_2}=\text{CAR}$). Die Anzahl Autos bleibt also $V$. Nur sinnvoll, wenn
+$m>V$ (sonst haben alle ein Auto). Car-Sharing (I10): Mitfahrende von $k_1$ wechseln zu $k_2$, falls beide
+dieselbe Schicht haben, sonst gehen sie zu Fuß; $k_2$ selbst ist kein Mitfahrer mehr.
+\end{aufgabe}
+
+\subsubsection*{AssignRide (AR)}
+
+\begin{lstlisting}[firstnumber=299,title={\codetitle{step2\_sa.py}{299}{312}}]
+        z0 = prm.sigma_SP + prm.sigma_IRS + prm.sigma_CM
+        if z0 <= z < z0 + prm.sigma_AR:                                 # AssignRide (I10)
+            w = rng.randrange(m)
+            if mu[w] != WALK:
+                continue
+            opts = [d for d in range(m) if mu[d] == CAR and inst.e[d] == inst.e[w] and d != ride[w]
+                    and ride.count(d) < prm.ride_cap]
+            if ride[w] >= 0:
+                opts.append(-1)                                         # walk again
+            if not opts:
+                continue
+            nride = ride[:]
+            nride[w] = rng.choice(opts)
+            return Pi, Theta, mu, nride
+\end{lstlisting}
+\begin{aufgabe}
+I10: Wählt einen Fußgänger $w$ und weist ihm einen \textbf{neuen Fahrer} zu, oder hebt die Mitfahrt auf.
+Kandidaten sind Fahrer $c$ mit
+\[
+  \mu_c = \text{CAR},\quad e_c = e_w \ (\text{gleiche Schicht}),\quad c \ne \omega_w,\quad
+  |\{k : \omega_k = c\}| < 3 ;
+\]
+fährt $w$ bereits mit, ist zusätzlich $-1$ (wieder zu Fuß) möglich.
+\end{aufgabe}
+
+\subsubsection*{MovePatient (MP), Hauptnachbarschaft}
+
+\begin{lstlisting}[firstnumber=313,title={\codetitle{step2\_sa.py}{313}{329}}]
+        # MovePatient (main neighborhood)
+        j = rng.randrange(n)
+        i_new = rng.randrange(n)
+        q = jobs[j].q
+        if len(elig[j]) < q:
+            continue
+        th = tuple(rng.sample(elig[j], q))
+        i_old = Pi.index(j)
+        if i_new == i_old and set(th) == set(Theta[j]):
+            continue                                                    # null move
+        nPi = Pi[:]
+        nPi.pop(i_old)
+        nPi.insert(i_new, j)
+        nTh = Theta[:]
+        nTh[j] = th
+        return nPi, nTh, mu, ride
+    return None
+\end{lstlisting}
+\begin{aufgabe}
+Wählt einen Job $j$, eine neue Position $i_{\mathrm{neu}}$ und $q_j$ neue Pflegekräfte aus $E_j$. Der Job wird aus
+$\Pi$ entfernt und an der neuen Position wieder eingefügt; $\Theta_j$ wird ersetzt. Ändert sich weder
+Position noch Pflegekraftmenge (Null-Zug), wird neu gezogen. MP kombiniert damit \glqq Umsortieren\grqq{} und
+\glqq Umverteilen\grqq{} und ist die wichtigste Nachbarschaft.
+\end{aufgabe}
+
+\subsection{Simulated Annealing}
+\label{sec:sa}
+
+\subsubsection*{Teil 1: Temperaturen skalieren und Abkühlplan}
+
+\begin{lstlisting}[firstnumber=333,title={\codetitle{step2\_sa.py}{333}{349}}]
+def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1,
+                        init=None, t0_scale: float = 1.0) -> Result:
+    """init: start solution (Pi, Theta, mu, ride) instead of a random one; t0_scale scales T0 (I13 pass 2)."""
+    rng = random.Random(seed)
+    if not inst.jobs:
+        m = len(inst.e)
+        return Result(0.0, [], [], [WALK] * m, [[] for _ in range(m)], {"cost": 0, "n_jobs": 0}, {}, [0.0] * m)
+    if not inst.e:
+        raise ValueError(f"day {inst.day}: jobs exist, but no caregiver is scheduled")
+    # A19: rescale T0, Tf like Ceschia et al. (Sec. 6.2): ratio of the mean pairwise travel time to that of
+    # the Kummer training instances (ref_travel ~ 18 min)
+    phi = inst.tau_avg / prm.ref_travel if inst.tau_avg > 0 else 1.0
+    phi *= prm.w1 / prm.ref_w1          # costs scale with w1, so T must scale too (I9)
+    T0, Tf = max(phi * prm.T0 * t0_scale, phi * prm.Tf * 1.01), phi * prm.Tf
+    I = prm.I
+    levels = math.log(Tf / T0) / math.log(prm.alpha)
+    Ns = I / levels
+\end{lstlisting}
+\begin{aufgabe}
+Leere Tage liefern sofort eine leere Lösung; Jobs ohne Pflegekräfte sind ein Fehler. Danach werden die
+Temperaturen von Ceschia et al.\ \textbf{auf die eigene Instanz umgerechnet} (A19, I7, I9):
+\[
+  \varphi = \frac{\tau^{\mathrm{avg}}}{18}\cdot\frac{w_1}{1/3},\qquad
+  T_0' = \max\big(\varphi\, T_0\cdot \kappa,\ 1{,}01\,\varphi\, T_f\big),\qquad
+  T_f' = \varphi\, T_f ,
+\]
+wobei $\kappa$ = \code{t0_scale} (1 im 1.~Durchlauf, 0,3 beim Warmstart des 2.~Durchlaufs). Grund: Die
+Akzeptanzwahrscheinlichkeit $e^{-\Delta/T}$ hängt nur vom Verhältnis $\Delta/T$ ab. Da Kostendifferenzen
+$\Delta$ mit der Reisezeitskala und mit $w_1$ wachsen, muss $T$ im gleichen Verhältnis mitwachsen.
+
+Bei geometrischer Abkühlung $T\leftarrow\alpha T$ ist die Anzahl der Temperaturstufen und die Zahl der
+Züge pro Stufe
+\[
+  L = \frac{\ln(T_f'/T_0')}{\ln\alpha},\qquad N_s = \frac{I}{L}.
+\]
+Mit den Standardwerten: $L = \ln(0{,}13/6{,}11)/\ln(0{,}9863)\approx 279$ und
+$N_s\approx 100\,000/279\approx 358$.
+\end{aufgabe}
+
+\subsubsection*{Teil 2: Startlösung}
+
+\begin{lstlisting}[firstnumber=351,title={\codetitle{step2\_sa.py}{351}{354}}]
+    sol = initial(inst, prm, rng) if init is None else init
+    f, _ = decode(inst, *sol, prm)
+    best, fbest = sol, f
+    T, it = T0, 0
+\end{lstlisting}
+\begin{aufgabe}
+Startet mit einer zufälligen Lösung (oder dem übergebenen Warmstart), bewertet sie mit dem Decoder und
+merkt sie als bisher beste Lösung.
+\end{aufgabe}
+
+\subsubsection*{Teil 3: Hauptschleife mit Metropolis-Kriterium und Cut-off}
+
+\begin{lstlisting}[firstnumber=355,title={\codetitle{step2\_sa.py}{355}{373}}]
+    while it < I:
+        sampled = accepted = 0
+        while sampled < Ns and accepted < prm.rho * Ns and it < I:     # Cut-off
+            neu = random_move(inst, sol, prm, rng)
+            sampled += 1
+            it += 1
+            if neu is None:
+                continue
+            fneu, _ = decode(inst, *neu, prm)
+            delta = fneu - f
+            if delta <= 0 or rng.random() < math.exp(-delta / T):      # Metropolis
+                sol, f = neu, fneu
+                accepted += 1
+                if f < fbest - 1e-9:
+                    best, fbest = sol, f
+        T *= prm.alpha
+        L_rest = max(1.0, math.log(Tf / T) / math.log(prm.alpha)) if T > Tf else 1.0
+        Ns = (I - it) / L_rest
+    return evaluate(inst, best, prm)
+\end{lstlisting}
+\begin{aufgabe}
+Die äußere Schleife läuft, bis $I$ Iterationen verbraucht sind. Auf jeder Temperaturstufe werden Züge
+gezogen, bis entweder $N_s$ Züge \emph{gezogen} oder $\rho N_s$ Züge \emph{akzeptiert} wurden
+(\textbf{Cut-off}: bei hoher Temperatur wird so schneller abgekühlt). Ein Zug mit Kostenänderung
+$\Delta = f(\text{neu}) - f(\text{alt})$ wird nach dem \textbf{Metropolis-Kriterium} angenommen:
+\[
+  P(\text{Annahme}) = \begin{cases} 1, & \Delta \le 0,\\ e^{-\Delta/T}, & \Delta > 0.\end{cases}
+\]
+Verbesserungen werden als neue beste Lösung gespeichert. Nach jeder Stufe wird abgekühlt ($T\leftarrow \alpha T$)
+und $N_s$ neu berechnet, sodass die \emph{verbleibenden} Iterationen auf die \emph{verbleibenden} Stufen verteilt werden:
+\[
+  N_s = \frac{I - it}{L_{\mathrm{rest}}},\qquad
+  L_{\mathrm{rest}} = \max\Big(1,\ \frac{\ln(T_f'/T)}{\ln\alpha}\Big)\ \ (\text{bzw. } 1, \text{ falls } T\le T_f').
+\]
+Durch den Cut-off gesparte Iterationen kommen so den späteren, kälteren Stufen zugute.
+Am Ende wird die beste gefundene Lösung vollständig decodiert (Touren, KPIs) und zurückgegeben.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=376,title={\codetitle{step2\_sa.py}{376}{379}}]
+def evaluate(inst: DayInstance, sol, prm: SAParams) -> Result:
+    """Full decode of a solution (Pi, Theta, mu, ride) into a Result."""
+    cost, det = decode(inst, *sol, prm, full=True)
+    return Result(cost, sol[0], sol[1], sol[2], det["routes"], det["kpi"], det["tard"], det["OT"], sol[3])
+\end{lstlisting}
+\begin{aufgabe}
+\code{evaluate}: Vollständige Decodierung einer beliebigen Lösung in ein \code{Result}-Objekt. Wird am Ende
+jedes SA-Laufs verwendet und im 2.~Durchlauf, um die Lösung des 1.~Durchlaufs mit Kontinuitätsstrafe neu zu
+bewerten.
+\end{aufgabe}
+
+\clearpage
+% ============================================================================
+\section{Schritt 3: Hauptprogramm und Rückkopplung (\texttt{main.py})}
+% ============================================================================
+
+\subsection{Gesamtablauf als Pseudocode}
+
+\begin{modell}[Algorithmus 3: Gesamtverfahren]
+\begin{enumerate}[label=\arabic*:,nosep,leftmargin=2em]
+  \item \textbf{Schritt 0:} $(J_d, \tau, r, \bar\tau) \leftarrow \text{prepare}(\text{Excel})$
+  \item \textbf{for} $it = 1,\dots,\text{max\_iter}$ \textbf{do}
+  \item \quad \textbf{Schritt 1:} Schichtplan $x \leftarrow$ MILP$(r)$
+  \item \quad \textbf{Schritt 2, Durchlauf 1:} für jeden Tag $d$ (parallel): beste von $R$ SA-Läufen
+  \item \quad \textbf{Schritt 2, Durchlauf 2 (I13):} Kernteams bilden, jeden Tag mit Kontinuitätsstrafe neu lösen (Warmstart)
+  \item \quad \textbf{Schritt 3:} kritische Slots $C$ bestimmen; beste Iteration (kleinstes $\sum_d f_d$) merken
+  \item \quad \textbf{if} $C=\emptyset$ \textbf{then break}
+  \item \quad $r_{d,t} \leftarrow r_{d,t} + 1$ für alle $(d,t)\in C$
+  \item \textbf{end for}
+  \item Ergebnisse der besten Iteration schreiben
+\end{enumerate}
+\end{modell}
+
+\subsection{Importe und Konstanten}
+
+\begin{lstlisting}[firstnumber=11,title={\codetitle{main.py}{11}{28}}]
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+import pandas as pd
+
+from config import DAYS, SHIFTS, SLOT_LEN, Params
+from step0_data import jobs_frame, prepare, slots_overlapping
+from step1_shifts import coverage, solve_shifts
+from step2_sa import CAR, DayInstance, evaluate, simulated_annealing
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_XLSX = os.path.join(HERE, "registos seniorbiz_anonimizado.xlsx")
+\end{lstlisting}
+\begin{aufgabe}
+Importiert die Bausteine der drei Schritte und legt die Standardpfade fest (Excel-Datei im Projektordner).
+\code{ProcessPoolExecutor} ermöglicht die parallele Berechnung der sieben Tage.
+\end{aufgabe}
+
+\subsection{Uhrzeit formatieren}
+
+\begin{lstlisting}[firstnumber=31,title={\codetitle{main.py}{31}{33}}]
+def hhmm(t: float) -> str:
+    t = int(round(t)) + 480
+    return f"{t // 60:02d}:{t % 60:02d}"
+\end{lstlisting}
+\begin{aufgabe}
+Umkehrung von \code{_to_minutes}: Minuten ab 08:00 $\mapsto$ \texttt{HH:MM}, d.\,h.\
+$t\mapsto \big(\lfloor (t+480)/60\rfloor,\ (t+480) \bmod 60\big)$. Beispiel: $75\mapsto$ 09:15.
+\end{aufgabe}
+
+\subsection{Einen Tag lösen (\texttt{\_solve\_day})}
+
+\begin{lstlisting}[firstnumber=36,title={\codetitle{main.py}{36}{49}}]
+def _solve_day(args):
+    """One day, R SA runs, returns the best solution (lines 5 and 6). Top level for multiprocessing.
+    warm: solution of pass 1 (I13), re-evaluated with the continuity penalty and kept if still best."""
+    inst, sa_prm, runs, base_seed, warm = args
+    warm = warm if warm is not None and inst.jobs else None
+    best = evaluate(inst, warm, sa_prm) if warm else None
+    for seed in range(1, runs + 1):
+        if warm:                                       # pass 2 (I13): reheat the pass-1 solution
+            res = simulated_annealing(inst, sa_prm, seed=base_seed + seed, init=warm, t0_scale=sa_prm.cont_t0)
+        else:
+            res = simulated_annealing(inst, sa_prm, seed=base_seed + seed)
+        if best is None or res.cost < best.cost:
+            best = res
+    return inst.day, best
+\end{lstlisting}
+\begin{aufgabe}
+Führt für einen Tag $R$ \textbf{unabhängige SA-Läufe} mit verschiedenen Seeds aus und gibt die beste Lösung
+zurück:
+\[
+  \text{best}_d = \argmin_{i=1,\dots,R} f\big(\mathrm{SA}(d,\ \text{seed}=\text{base}+i)\big).
+\]
+Im 2.~Durchlauf (I13) wird zusätzlich die Lösung des 1.~Durchlaufs als Warmstart übergeben: Sie wird
+zuerst \emph{mit} Kontinuitätsstrafe neu bewertet und dient als Kandidat; jeder SA-Lauf startet von ihr
+bei reduzierter Temperatur $0{,}3\cdot T_0'$. Die Funktion liegt auf Modulebene, damit sie für
+\code{multiprocessing} serialisierbar ist.
+\end{aufgabe}
+
+\subsection{Alle Tage lösen (\texttt{\_run\_days})}
+
+\begin{lstlisting}[firstnumber=52,title={\codetitle{main.py}{52}{59}}]
+def _run_days(insts, prm: Params, base_seed: int, warm=None):
+    tasks = [(inst, prm.sa, prm.main.runs, base_seed,
+              None if warm is None else (warm[inst.day].Pi, warm[inst.day].Theta, warm[inst.day].mu,
+                                         warm[inst.day].ride)) for inst in insts]
+    if prm.main.workers > 1:
+        with ProcessPoolExecutor(prm.main.workers) as ex:
+            return dict(ex.map(_solve_day, tasks))
+    return dict(map(_solve_day, tasks))
+\end{lstlisting}
+\begin{aufgabe}
+Erzeugt je Tag ein Aufgabentupel (Instanz, Parameter, Läufe, Basis-Seed, ggf.\ Warmstart als
+$(\Pi,\Theta,\mu,\omega)$) und berechnet die Tage \textbf{parallel} in \code{workers} Prozessen (oder
+sequenziell bei \code{workers = 1}). Da jeder Lauf einen festen Seed hat, ist das Ergebnis unabhängig von
+der Anzahl der Prozesse.
+\end{aufgabe}
+
+\subsection{Kernteams bilden (\texttt{core\_teams})}
+
+\begin{lstlisting}[firstnumber=62,title={\codetitle{main.py}{62}{74}}]
+def core_teams(insts, results, size: int) -> dict:
+    """I13: per patient the `size` caregivers (global ids) with the most visits in the given solution."""
+    count = {}
+    for inst in insts:
+        res = results[inst.day]
+        for k_loc, route in enumerate(res.routes):
+            for j, _ in route:
+                key = (inst.jobs[j].patient, inst.nurse_ids[k_loc])
+                count[key] = count.get(key, 0) + 1
+    by_pat = {}
+    for (p, g), c in count.items():
+        by_pat.setdefault(p, []).append((-c, g))
+    return {p: {g for _, g in sorted(v)[:size]} for p, v in by_pat.items()}
+\end{lstlisting}
+\begin{aufgabe}
+I13: Zählt in der Lösung des 1.~Durchlaufs über die ganze Woche, wie oft jede Pflegekraft $g$ jede
+Person $i$ besucht hat ($n_{ig}$). Das \textbf{Kernteam} sind die drei Pflegekräfte mit den meisten Besuchen:
+\[
+  P_i = \operatorname{Top}_3\{\, g : n_{ig} \,\}\quad(\text{bei Gleichstand kleinere ID zuerst}).
+\]
+\end{aufgabe}
+
+\subsection{Eine Woche lösen (\texttt{solve\_week})}
+
+\begin{lstlisting}[firstnumber=77,title={\codetitle{main.py}{77}{90}}]
+def solve_week(prep, plan, prm: Params, iteration: int):
+    insts = []
+    for d in range(7):
+        K = plan.K[d]
+        insts.append(DayInstance.build(d, prep.jobs[d], K, [plan.e[d][k] for k in K],
+                                       [plan.l[d][k] for k in K], prep.tau_car, prep.tau_walk, prm.sa.V,
+                                       prep.tau_drive))
+    out = _run_days(insts, prm, 1000 * iteration)                                      # pass 1
+    if prm.sa.w_cont > 0:                                                              # pass 2 (I13)
+        pools = core_teams(insts, out, prm.sa.cont_pool)
+        for inst in insts:
+            inst.set_pools(pools)
+        out = _run_days(insts, prm, 1000 * iteration + 500, warm=out)
+    return insts, out
+\end{lstlisting}
+\begin{aufgabe}
+Baut für jeden Tag aus dem Schichtplan eine \code{DayInstance} und löst die Woche in \textbf{zwei Durchläufen}:
+\begin{enumerate}[nosep]
+  \item Durchlauf 1 ohne Kontinuität (Seeds $1000\cdot it + i$, $i=1,\dots,R$).
+  \item Falls $w_{\mathrm{cont}}>0$: Kernteams aus Durchlauf 1 bilden, in alle Instanzen eintragen und jeden
+        Tag mit Warmstart und Strafe erneut lösen (Seeds $1000\cdot it + 500 + i$).
+\end{enumerate}
+So bleiben die Tage unabhängig und parallel lösbar, obwohl Kontinuität eine wochenübergreifende Eigenschaft ist.
+\end{aufgabe}
+
+\subsection{Kennzahlen zur Kontinuität}
+
+\begin{lstlisting}[firstnumber=93,title={\codetitle{main.py}{93}{98}}]
+def continuity(routes: pd.DataFrame) -> dict:
+    """I13: distinct caregivers per patient over the week."""
+    if routes.empty:
+        return {}
+    n = routes.groupby("patient")["caregiver"].nunique()
+    return {"mean": round(float(n.mean()), 2), "max": int(n.max())}
+\end{lstlisting}
+\begin{aufgabe}
+I13: Anzahl \textbf{verschiedener Pflegekräfte je Person} in der Woche (Mittelwert und Maximum über alle Personen).
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=126,title={\codetitle{main.py}{126}{130}}]
+def core_share(kpis) -> float | None:
+    """I13: share of caregiver visits made by the patient's core team."""
+    days = [k for k in kpis.values() if k.get("foreign_visits") is not None]
+    tot = sum(k["caregiver_visits"] for k in days)
+    return round(1 - sum(k["foreign_visits"] for k in days) / tot, 3) if tot else None
+\end{lstlisting}
+\begin{aufgabe}
+I13: \textbf{Kernteam-Anteil} = Anteil der Pflegekraft-Besuche, die vom Kernteam erbracht werden:
+\[
+  \text{core\_share} = 1 - \frac{\sum_d F_d}{\sum_d \sum_{j\in J_d} q_j}.
+\]
+\end{aufgabe}
+
+\subsection{Kritische Slots (\texttt{critical\_slots})}
+
+\begin{lstlisting}[firstnumber=101,title={\codetitle{main.py}{101}{115}}]
+def critical_slots(insts, results, plan, prm: Params):
+    """Lines 7 to 12."""
+    crit = set()
+    for inst in insts:
+        d, res = inst.day, results[inst.day]
+        for j, job in enumerate(inst.jobs):
+            tj = max((v for (jj, _), v in res.tard.items() if jj == j), default=0.0)
+            if tj > prm.main.theta_tard or inst.critical[j]:
+                crit |= {(d, t) for t in slots_overlapping(job.a, job.b)}
+        for k_loc, ot in enumerate(res.OT):
+            if ot > prm.main.theta_OT:
+                k = inst.nurse_ids[k_loc]
+                _, l = SHIFTS[plan.shift_of[d][k]]
+                crit.add((d, l // SLOT_LEN - 1))       # last slot of the shift
+    return crit
+\end{lstlisting}
+\begin{aufgabe}
+Zeilen 7--12 von Algorithmus 3: Bestimmt die Menge $C$ der \textbf{kritischen (Tag, Slot)-Paare}, in denen
+zusätzliches Personal helfen würde:
+\begin{align*}
+  C = {} & \big\{ (d,t) : \exists j\in J_d \text{ mit } \big(\max_c \mathrm{td}^+_{jc} > 15 \ \lor\ |E_j|<q_j\big),\ t\in T(a_j,b_j) \big\}\\
+  \cup\ & \big\{ (d,\ l_k/30 - 1) : \OT_k > 30 \big\} .
+\end{align*}
+Bei verspäteten oder kritischen Jobs werden alle Slots ihres Zeitfensters markiert, bei Überstunden der
+letzte Slot der Schicht.
+\end{aufgabe}
+
+\subsection{Unterdeckung gegen den Originalbedarf}
+
+\begin{lstlisting}[firstnumber=118,title={\codetitle{main.py}{118}{123}}]
+def understaffing(plan, r) -> float:
+    """Understaffing of a shift plan measured against demand r (comparable across iterations)."""
+    cov = coverage()
+    staff = np.array([[sum(cov[s, t] for s in plan.shift_of[d].values()) for t in range(r.shape[1])]
+                      for d in range(7)])
+    return float(np.maximum(0, r - staff).sum())
+\end{lstlisting}
+\begin{aufgabe}
+Da die Rückkopplung $r$ erhöht, ist das $U$ des MILP zwischen Iterationen nicht vergleichbar. Diese Funktion
+misst die Unterdeckung eines Schichtplans stets gegen den \textbf{ursprünglichen} Bedarf $r^0$:
+\[
+  U^{\mathrm{orig}} = \sum_{d,t} \max\!\Big(0,\ r^0_{d,t} - \sum_{k\in K_d}\mathrm{cov}_{s(k,d),t}\Big).
+\]
+\end{aufgabe}
+
+\subsection{Ergebnisse schreiben (\texttt{write\_outputs})}
+
+\begin{lstlisting}[firstnumber=133,title={\codetitle{main.py}{133}{144}}]
+def write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, selected):
+    os.makedirs(outdir, exist_ok=True)
+    jobs_frame(prep).to_csv(os.path.join(outdir, "jobs.csv"), index=False)
+    pd.DataFrame(r_used, index=DAYS).to_csv(os.path.join(outdir, "demand_r_final.csv"))
+    prep.nodes.to_csv(os.path.join(outdir, "nodes.csv"), index=False)
+
+    # shift plan caregiver x day
+    tab = pd.DataFrame("off", index=[f"Caregiver {k + 1}" for k in range(prm.shift.n_nurses)], columns=DAYS)
+    for d in range(7):
+        for k, s in plan.shift_of[d].items():
+            tab.iat[k, d] = s
+    tab.to_csv(os.path.join(outdir, "shift_plan.csv"))
+\end{lstlisting}
+\begin{aufgabe}
+Schreibt die Zwischenergebnisse von Schritt 0 (\file{jobs.csv}, \file{nodes.csv}), den verwendeten Bedarf
+(\file{demand_r_final.csv}) und den \textbf{Schichtplan} als Tabelle Pflegekraft $\times$ Tag mit
+\texttt{M}, \texttt{A} oder \texttt{off} (\file{shift_plan.csv}).
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=146,title={\codetitle{main.py}{146}{166}}]
+    rows, kpis = [], {}
+    for inst in insts:
+        d, res = inst.day, results[inst.day]
+        for k_loc, route in enumerate(res.routes):
+            k = inst.nurse_ids[k_loc]
+            drv = res.ride[k_loc] if res.ride else -1
+            ride_with = inst.nurse_ids[drv] + 1 if drv >= 0 and route else None
+            for pos, (j, s) in enumerate(route):
+                job = inst.jobs[j]
+                rows.append({
+                    "day": DAYS[d], "caregiver": k + 1, "shift": plan.shift_of[d][k],
+                    "mode": "car" if res.mu[k_loc] == CAR else "walk", "ride_with": ride_with, "pos": pos + 1,
+                    "job": job.jid, "patient": job.patient, "slot": job.slot, "q": job.q,
+                    "window": f"{hhmm(job.a)}-{hhmm(job.b)}", "start": hhmm(s),
+                    "end": hhmm(s + job.p), "duration": job.p, "tardiness": res.tard.get((j, k_loc), 0.0),
+                })
+        kpis[DAYS[d]] = res.kpi
+    routes = pd.DataFrame(rows)
+    if "ride_with" in routes:
+        routes["ride_with"] = routes["ride_with"].astype("Int64")   # driver no., empty = no ride
+    routes.to_csv(os.path.join(outdir, "routes.csv"), index=False)
+\end{lstlisting}
+\begin{aufgabe}
+Wandelt die Touren aller Tage in eine flache Tabelle \file{routes.csv} um: eine Zeile je Besuch einer
+Pflegekraft mit Tag, Pflegekraft (1-basiert), Schicht, Verkehrsmittel, Fahrer (bei Car-Sharing),
+Position in der Tour, Job, Person, Zeitfenster, Beginn, Ende und Verspätung.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=168,title={\codetitle{main.py}{168}{191}}]
+    summary = {
+        "selected_iter": selected,
+        "understaffing_U": plan.U,
+        "understaffing_U_original": history[selected - 1]["U_original"],
+        "shift_model_status": plan.status,
+        "solver": plan.solver,
+        "shift_model_log": plan.log,
+        "iterations": history,
+        "week": {
+            "travel_time": sum(k.get("travel_total", 0) for k in kpis.values()),
+            "tardiness_sum": sum(k.get("tard_sum", 0) for k in kpis.values()),
+            "tardiness_max": max(k.get("tard_max", 0) for k in kpis.values()),
+            "overtime": sum(k.get("OT_total", 0) for k in kpis.values()),
+            "critical_jobs": sum(k.get("n_critical", 0) for k in kpis.values()),
+            "walk_excess": sum(k.get("walk_excess", 0) for k in kpis.values()),
+            "waiting_time": sum(k.get("wait_total", 0) for k in kpis.values()),
+            "caregivers_per_patient": continuity(routes),
+            "core_team_share": core_share(kpis),
+        },
+        "days": kpis,
+    }
+    with open(os.path.join(outdir, "kpis.json"), "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2, ensure_ascii=False, default=float)
+    return summary
+\end{lstlisting}
+\begin{aufgabe}
+Fasst alles in \file{kpis.json} zusammen: gewählte Iteration, Unterdeckung (gegen erhöhten und
+ursprünglichen Bedarf), Solver-Status und -Protokoll, Verlauf der Rückkopplung und \textbf{Wochen-KPIs}
+(Summe von Reisezeit, Verspätung, Überstunden, kritischen Jobs, Gehzeit über Limit, Wartezeit; maximale
+Verspätung; Kontinuitätskennzahlen) sowie die KPIs je Tag.
+\end{aufgabe}
+
+\subsection{Hauptfunktion (\texttt{main})}
+
+\begin{lstlisting}[firstnumber=194,title={\codetitle{main.py}{194}{200}}]
+def main(xlsx=DEFAULT_XLSX, prm: Params | None = None, outdir=os.path.join(HERE, "results"), viz: bool = True):
+    prm = prm or Params()
+    t0 = time.time()
+    print("Step 0: data preparation ...")
+    prep = prepare(xlsx, prm.data, prm.shift.n_nurses, prm.sa.V, prm.shift.n_max)
+    print(f"  Jobs per day: " + ", ".join(f"{DAYS[d]} {len(J)}" for d, J in prep.jobs.items()))
+    print(f"  tau_bar = {prep.tau_bar:.1f} min")
+\end{lstlisting}
+\begin{aufgabe}
+Startet die Zeitmessung und führt \textbf{Schritt 0} aus. Ausgabe: Anzahl Jobs je Tag und $\bar\tau$.
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=202,title={\codetitle{main.py}{202}{230}}]
+    history = []
+    r0 = prep.r.copy()                      # original demand, to compare U across iterations
+    best = None                             # (total cost, it, plan, insts, results, r used)
+    for it in range(1, prm.main.max_iter + 1):
+        print(f"\nIteration {it}")
+        plan = solve_shifts(prep.r, prm.shift)                                         # step 1
+        print(f"  Step 1 ({plan.solver}): {plan.status}, understaffing U = {plan.U:.0f} slots, "
+              f"caregivers per day {[len(plan.K[d]) for d in range(7)]}")
+        insts, results = solve_week(prep, plan, prm, it)                               # step 2
+        for d in range(7):
+            k = results[d].kpi
+            print(f"  {DAYS[d]}: f={results[d].cost:7.1f}  travel={k.get('travel_total', 0):4.0f}  "
+                  f"tard.sum={k.get('tard_sum', 0):5.0f}  tard.max={k.get('tard_max', 0):4.0f}  "
+                  f"OT={k.get('OT_total', 0):4.0f}  critical={k.get('n_critical', 0)}")
+        crit = critical_slots(insts, results, plan, prm)                               # step 3
+        total = sum(results[d].cost for d in range(7))
+        history.append({"iter": it, "U": plan.U, "U_original": understaffing(plan, r0),
+                        "critical_slots": len(crit), "cost_total": total,
+                        "cost": {DAYS[d]: results[d].cost for d in range(7)}})
+        print(f"  total f = {total:.1f}, U against original demand = {history[-1]['U_original']:.0f}")
+        if best is None or total < best[0]:                # keep the iteration with the cheapest routes
+            best = (total, it, plan, insts, results, prep.r.copy())
+        if not crit:
+            print("  no critical slots, stopping")
+            break
+        if it < prm.main.max_iter:
+            for d, t in crit:
+                prep.r[d, t] += 1
+            print(f"  {len(crit)} critical slots, r[d,t] increased")
+\end{lstlisting}
+\begin{aufgabe}
+Die \textbf{Rückkopplungsschleife}. In jeder Iteration:
+\begin{enumerate}[nosep]
+  \item Schritt 1 mit dem aktuellen Bedarf $r$ lösen,
+  \item Schritt 2 für alle Tage lösen und Kosten je Tag ausgeben,
+  \item kritische Slots bestimmen, Gesamtkosten $F^{(it)} = \sum_d f_d$ und Verlauf speichern,
+  \item die Iteration mit den \textbf{geringsten Gesamtkosten} merken
+        ($it^* = \argmin_{it} F^{(it)}$, nicht unbedingt die letzte),
+  \item Abbruch, wenn $C=\emptyset$; sonst $r_{d,t}\mathrel{+}=1$ für alle $(d,t)\in C$.
+\end{enumerate}
+\end{aufgabe}
+
+\begin{lstlisting}[firstnumber=232,title={\codetitle{main.py}{232}{241}}]
+    _, sel, plan, insts, results, r_used = best
+    print(f"\nSelected iteration {sel} (lowest total f)")
+    summary = write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, sel)
+    print(f"Week: {summary['week']}")
+    if viz:
+        from data_visualization import render
+        for path in render(outdir):
+            print(f"written: {path}")
+    print(f"Results in {outdir}  ({time.time() - t0:.0f} s)")
+    return prep, plan, results, summary
+\end{lstlisting}
+\begin{aufgabe}
+Schreibt die Ergebnisse der besten Iteration, gibt die Wochen-KPIs aus und erzeugt (optional) die
+HTML-Visualisierung.
+\end{aufgabe}
+
+\subsection{Kommandozeile}
+\label{sec:cli}
+
+\begin{lstlisting}[firstnumber=244,title={\codetitle{main.py}{244}{263}}]
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="APOIO SAD: shift and route planning")
+    ap.add_argument("--xlsx", default=DEFAULT_XLSX)
+    ap.add_argument("--out", default=os.path.join(HERE, "results"))
+    ap.add_argument("--iters", type=int, help="SA iterations I per run (A19: 10^6)")
+    ap.add_argument("--runs", type=int, help="SA runs per day (Ceschia: 10)")
+    ap.add_argument("--max-iter", type=int, help="feedback iterations (1 = none)")
+    ap.add_argument("--workers", type=int, help="processes for parallel days (default: number of CPUs)")
+    ap.add_argument("--solver", choices=["auto", "gurobi", "cbc"], help="MILP solver for step 1")
+    ap.add_argument("--no-n4", action="store_true", help="disable the weekend constraint (N4)")
+    ap.add_argument("--no-viz", action="store_true", help="do not write routes.html / travel_matrix.html")
+    a = ap.parse_args()
+    P = Params()
+    if a.iters: P.sa.I = a.iters
+    if a.runs: P.main.runs = a.runs
+    if a.max_iter: P.main.max_iter = a.max_iter
+    if a.workers: P.main.workers = a.workers
+    if a.solver: P.shift.solver = a.solver
+    if a.no_n4: P.shift.weekend_max = None
+    main(a.xlsx, P, a.out, viz=not a.no_viz)
+\end{lstlisting}
+\begin{aufgabe}
+Liest die \textbf{Kommandozeilenoptionen} und überschreibt damit die Standardwerte aus \file{config.py}:
+\begin{center}
+\begin{tabular}{>{\ttfamily}l l l}
+\toprule
+\normalfont Option & Wirkung & Standard \\
+\midrule
+--iters    & SA-Iterationen $I$ pro Lauf & 100\,000 \\
+--runs     & SA-Läufe $R$ pro Tag & 3 \\
+--max-iter & Rückkopplungsrunden (1 = keine) & 5 \\
+--workers  & parallele Prozesse & Anzahl CPUs \\
+--solver   & MILP-Solver & auto \\
+--no-n4    & (N4) abschalten & -- \\
+--no-viz   & keine HTML-Ausgabe & -- \\
+\bottomrule
+\end{tabular}
+\end{center}
+Maximaler Aufwand: $\text{max\_iter}\times 7\times R\times I$ SA-Züge pro Durchlauf, mit Standardwerten
+$5\cdot7\cdot3\cdot10^5\approx 1{,}05\cdot10^7$ (der Kontinuitäts-Durchlauf verdoppelt das ungefähr).
+\end{aufgabe}
+
+\clearpage
+% ============================================================================
+\section{Ausgaben und Beispielergebnis}
+% ============================================================================
+
+\subsection{Ausgabedateien in \texttt{results/}}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{>{\ttfamily}l X}
+\toprule
+\normalfont\textbf{Datei} & \textbf{Inhalt} \\
+\midrule
+shift\_plan.csv      & Pflegekraft $\times$ Tag mit M, A oder off \\
+routes.csv           & je Besuch: Tag, Pflegekraft, Schicht, Verkehrsmittel, Fahrer, Position, Job, Person, Zeitfenster, Beginn, Ende, Verspätung \\
+kpis.json            & gewählte Iteration, Unterdeckung, Verlauf der Rückkopplung, Wochen- und Tages-KPIs \\
+jobs.csv, nodes.csv  & Jobs und Knoten (mit Koordinaten) aus Schritt 0 \\
+demand\_r\_final.csv & Bedarf $r_{d,t}$, der für den gewählten Schichtplan verwendet wurde \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Beispiel: Ergebnis des letzten Laufs}
+
+Die folgenden Werte stammen aus den im Repository abgelegten Ergebnissen (Standardparameter, Solver Gurobi).
+
+\subsubsection*{Schichtplan (Schritt 1)}
+\begin{center}\small\begin{tabular}{lccccccc}\toprule
+Pflegekraft & Mo & Di & Mi & Do & Fr & Sa & So \\\midrule
+1 & A & M & A & A & -- & -- & M \\
+2 & M & A & M & M & A & -- & -- \\
+3 & A & A & -- & M & M & A & -- \\
+4 & M & M & A & A & M & -- & -- \\
+5 & M & -- & M & M & M & -- & A \\
+6 & -- & M & M & A & A & -- & M \\
+7 & M & M & A & -- & M & -- & A \\
+8 & -- & M & M & M & M & A & -- \\
+9 & A & M & A & M & -- & M & -- \\
+10 & M & M & M & -- & M & M & -- \\
+\bottomrule\end{tabular}\end{center}
+Unterdeckung $U = 10$ Slots, Status Optimal, gewählte Iteration 2.
+\subsubsection*{Personalbedarf $r_{d,t}$ (Slot $t$ beginnt um $08{:}00 + 30t$ min)}
+\begin{center}\scriptsize\setlength{\tabcolsep}{2.6pt}\begin{tabular}{lrrrrrrrrrrrrrrrrrrrrrrrr}\toprule
+$t$ & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 & 11 & 12 & 13 & 14 & 15 & 16 & 17 & 18 & 19 & 20 & 21 & 22 & 23 \\\midrule
+Mo & 3 & 3 & 4 & 5 & 4 & 3 & 4 & 4 & 7 & 7 & 10 & 8 & 5 & 3 & 3 & 2 & 2 & 1 & 1 & 1 & 1 & 1 & 2 & 2 \\
+Di & 3 & 3 & 4 & 6 & 4 & 4 & 4 & 3 & 5 & 7 & 10 & 9 & 6 & 2 & 2 & 2 & 1 & 0 & 0 & 1 & 1 & 1 & 2 & 1 \\
+Mi & 3 & 3 & 4 & 5 & 4 & 3 & 4 & 4 & 6 & 7 & 10 & 9 & 6 & 1 & 3 & 3 & 2 & 1 & 1 & 1 & 1 & 1 & 2 & 1 \\
+Do & 2 & 3 & 4 & 5 & 5 & 4 & 4 & 3 & 5 & 7 & 11 & 9 & 7 & 3 & 2 & 2 & 3 & 1 & 1 & 1 & 1 & 1 & 2 & 1 \\
+Fr & 2 & 4 & 5 & 4 & 4 & 2 & 3 & 4 & 5 & 6 & 8 & 9 & 6 & 4 & 3 & 3 & 2 & 1 & 1 & 2 & 2 & 1 & 2 & 2 \\
+Sa & 1 & 2 & 1 & 2 & 1 & 1 & 2 & 2 & 2 & 2 & 2 & 1 & 0 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 2 & 2 \\
+So & 2 & 3 & 2 & 2 & 1 & 1 & 2 & 2 & 2 & 2 & 1 & 0 & 0 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 2 & 2 \\
+\bottomrule\end{tabular}\end{center}
+\subsubsection*{Verlauf der Rückkopplung}
+\begin{center}\small\begin{tabular}{rrrrr}\toprule
+Iteration & $U$ & $U^{\mathrm{orig}}$ & kritische Slots & $\sum_d f_d$ \\\midrule
+1 & 8 & 8 & 5 & 1433{,}9 \\
+2 & 10 & 8 & 0 & 1426{,}8 \\
+\bottomrule\end{tabular}\end{center}
+\subsubsection*{Wochen-KPIs (Schritt 2)}
+\begin{center}\small\begin{tabular}{lr}\toprule Kennzahl & Wert \\\midrule
+Reisezeit gesamt & 3564 min \\
+Summe Verspätung & 38 min \\
+Maximale Verspätung & 7 min \\
+Überstunden gesamt & 8 min \\
+Wartezeit gesamt & 2658 min \\
+Gehzeit über Limit & 0 min \\
+Kritische Jobs & 0 \\
+Pflegekräfte je Person (Mittel / Max.) & 4{,}20 / 9 \\
+Kernteam-Anteil & 76{,}3\,\% \\
+\bottomrule\end{tabular}\end{center}
+
+\clearpage
+% ============================================================================
+\appendix
+\section{Übersicht der Annahmen}
+% ============================================================================
+
+Die Kommentare \texttt{// A..} und \texttt{// I..} im Code verweisen auf diese Annahmen. Ausführliche
+Begründungen stehen in \file{README.md}.
+
+\subsection*{Modellannahmen}
+\begin{longtable}{>{\bfseries}p{0.07\textwidth} p{0.86\textwidth}}
+\toprule
+Nr. & Annahme \\
+\midrule\endhead
+A1  & Horizont eine Woche; Zeit in Minuten 0--720 (08:00--20:00), 24 Slots à 30 min. \\
+A2  & 10 gleich qualifizierte Pflegekräfte. \\
+A3  & Schichten M (08--16) und A (12--20), höchstens eine pro Tag. \\
+A4  & Genau 5 Schichten pro Woche ($n_{\min}=n_{\max}=5$). \\
+A5  & Pausen werden nicht modelliert. \\
+A6  & Jeder Besuch ist ein eigener Job; Jobs derselben Person am selben Ort. \\
+A7  & Regelmäßig ab 50\,\% der passenden Wochentage; Tageszeiten 11:00 / 14:30 / 17:00. \\
+A8  & Zeitfenster aus beobachteten Besuchszeiten (präzisiert durch I8). \\
+A9  & Dauer = Median; Ersatz 28 min; gültig nur 3--120 min. \\
+A10 & $q_j=2$, wenn $\ge 50\,\%$ der Besuche mit 2 Pflegekräften. \\
+A11 & Zufällige Adressen im Gebiet; Depot = APOIO-Zentrale. \\
+A12 & Auto mit 4 min Parken; Park-and-Walk im selben Gebiet. \\
+A13 & Höchstens $V=4$ Autos pro Tag, ganztägig bei derselben Person. \\
+A14 & Tour beginnt und endet am Depot; Rückkehr nach Schichtende = Überstunden. \\
+A15 & Eignung: $e_k \le b_j - p_j$ und $a_j + p_j \le l_k$. \\
+A16 & Verspätung weich, früher Beginn verboten; $w_1=\dots=w_4=\frac14$. \\
+A17 & Deterministische Daten. \\
+A18 & Bedarf $r_{d,t} = \lceil \text{Last}/30\rceil$ (ohne Puffer). \\
+A19 & SA-Parameter nach Ceschia et al., skaliert; nominal $I=10^6$. \\
+A20 & Neue Nachbarschaft ChangeMode. \\
+\bottomrule
+\end{longtable}
+
+\subsection*{Implementierungsannahmen}
+\begin{longtable}{>{\bfseries}p{0.07\textwidth} p{0.86\textwidth}}
+\toprule
+Nr. & Annahme \\
+\midrule\endhead
+I1  & Synthetische Reisezeiten (Luftlinie nach Pythagoras $\times$ 1,3; 25 km/h bzw.\ 4,8 km/h). \\
+I2  & Gebietszentren aus OpenStreetMap, Adressen im Radius 0,6 km. \\
+I3  & Standard $I=100\,000$ und 3 Läufe (Testläufe). \\
+I4  & Autoanteil in Schritt 0 aus Durchschnittsbesetzung $10\cdot5/7$. \\
+I5  & Ein Job je (Person, Wochentag, Tageszeit); Gebiet \glqq 0\grqq{} entfällt. \\
+I6  & Unzulässige Züge bis zu 20-mal neu ziehen. \\
+I7  & Temperaturskalierung mit $\tau^{\mathrm{avg}}/18$. \\
+I8  & Zeitfenster umfasst den ganzen Besuch (Perzentile, Viertelstunden). \\
+I9  & Temperatur zusätzlich mit $w_1/(1/3)$ skaliert. \\
+I10 & Car-Sharing: Absetzen zu Schichtbeginn, Abholen zum Schichtende. \\
+I11 & Maximale Gehzeit 20 min pro Strecke (weich, $w_{\mathrm{walk}}=10$). \\
+I12 & Wartezeit innerhalb der Tour (weich, $w_{\mathrm{wait}}=\frac18$). \\
+I13 & Kontinuität über Kernteams aus Durchlauf 1 (weich, $w_{\mathrm{cont}}=2$). \\
+\bottomrule
+\end{longtable}
+
+\section*{Literatur}
+\addcontentsline{toc}{section}{Literatur}
+S.~Ceschia et al.\ (2024): \emph{Multi-Neighborhood Simulated Annealing for the
+Home Healthcare Routing and Scheduling Problem}.
+
+\end{document}

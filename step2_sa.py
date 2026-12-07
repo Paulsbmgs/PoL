@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from config import SAParams
-from step0_data import Job, mean_nn_travel, mean_pair_travel
+from step0_data import Job, mean_pair_travel
 
 CAR, WALK = 0, 1
 
@@ -33,7 +33,6 @@ class DayInstance:
     V: int
     elig: list[list[int]] = field(default_factory=list)
     critical: list[bool] = field(default_factory=list)
-    tau_bar: float = 0.0        # mean travel time to the 3 nearest neighbors (KPI, as in step 0)
     tau_avg: float = 0.0        # mean travel time over all pairs, used to scale the temperature (A19)
     drive: list = field(default_factory=list)   # pure driving time without parking (I10)
     pref: list = field(default_factory=list)    # I13: per job the local caregivers of the patient's core team
@@ -52,9 +51,7 @@ class DayInstance:
             inst.elig.append(el)
             inst.critical.append(crit)
         share = min(1.0, V / m) if m else 0.0
-        locs = [j.loc for j in jobs]
-        inst.tau_bar = mean_nn_travel(locs, tau_car, tau_walk, share)
-        inst.tau_avg = mean_pair_travel(locs, tau_car, tau_walk, share)
+        inst.tau_avg = mean_pair_travel([j.loc for j in jobs], tau_car, tau_walk, share)
         return inst
 
     def set_pools(self, pools: dict):
@@ -70,7 +67,7 @@ class Result:
     Pi: list
     Theta: list
     mu: list
-    routes: dict          # local caregiver -> [(job_idx, start)]
+    routes: list          # routes[k] = [(job_idx, start), ...] of local caregiver k
     kpi: dict
     tard: dict            # (job_idx, k) -> tardiness
     OT: list
@@ -165,12 +162,8 @@ def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = F
             c2 = th[1]
             d2 = tmat[c2][pos[c2]][loc]
             arr2 = time[c2] + d2
-            s2 = s1 + jb.dmin
-            if arr2 > s2:
-                s2 = arr2
-            if s2 > s1 + jb.dmax:
-                s1 = s2 - jb.dmax                       # c1 waits
-            pairs = ((c1, s1, d1, arr1), (c2, s2, d2, arr2))
+            s1 = max(s1, arr2)                          # double visit: both start together, the earlier one waits
+            pairs = ((c1, s1, d1, arr1), (c2, s1, d2, arr2))
         else:
             pairs = ((c1, s1, d1, arr1),)
         for c, s, dd, arr in pairs:
@@ -216,26 +209,27 @@ def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = F
         return cost, None
     service = [sum(jobs[j].p for j, _ in routes[k]) for k in range(m)]
     shift_len = [inst.l[k] - inst.e[k] for k in range(m)]
+    no = [g + 1 for g in inst.nurse_ids]                 # caregiver numbers 1..10 as in the output files
     kpi = {
         "cost": cost,
         "travel_total": sum(TT),
-        "travel_per_nurse": {inst.nurse_ids[k]: TT[k] for k in range(m)},
+        "travel_per_nurse": {no[k]: TT[k] for k in range(m)},
         "tard_sum": sum_t,
         "tard_max": max_t,
         "OT_total": sum(OT),
         "walk_excess": walk_ex,
-        "OT_per_nurse": {inst.nurse_ids[k]: OT[k] for k in range(m)},
+        "OT_per_nurse": {no[k]: OT[k] for k in range(m)},
         "wait_total": wait_sum,
-        "wait_per_nurse": {inst.nurse_ids[k]: wait[k] for k in range(m)},
+        "wait_per_nurse": {no[k]: wait[k] for k in range(m)},
         "foreign_visits": foreign if pref else None,
         "caregiver_visits": sum(jb.q for jb in jobs),
-        "util_per_nurse": {inst.nurse_ids[k]: (service[k] + TT[k]) / shift_len[k] for k in range(m)},
-        "car_nurses": [inst.nurse_ids[k] for k in range(m) if mu[k] == CAR],
-        "ride_with": {inst.nurse_ids[r]: inst.nurse_ids[d] for d, rs in groups.items() for r in rs},
+        "util_per_nurse": {no[k]: (service[k] + TT[k]) / shift_len[k] for k in range(m)},
+        "car_nurses": [no[k] for k in range(m) if mu[k] == CAR],
+        "ride_with": {no[r]: no[d] for d, rs in groups.items() for r in rs},   # rider -> driver
         "n_jobs": len(jobs),
         "n_nurses": m,
         "n_critical": sum(inst.critical),
-        "return": {inst.nurse_ids[k]: ret[k] for k in range(m)},
+        "return": {no[k]: ret[k] for k in range(m)},
     }
     return cost, {"routes": routes, "tard": tard, "OT": OT, "kpi": kpi, "TT": TT}
 
@@ -244,10 +238,7 @@ def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = F
 def initial(inst: DayInstance, prm: SAParams, rng: random.Random):
     n, m = len(inst.jobs), len(inst.e)
     Pi = list(range(n))
-    if prm.initial_sorted:
-        Pi.sort(key=lambda j: inst.jobs[j].a)
-    else:
-        rng.shuffle(Pi)
+    rng.shuffle(Pi)
     Theta = [tuple(rng.sample(inst.elig[j], inst.jobs[j].q)) for j in range(n)]
     cars = set(rng.sample(range(m), min(inst.V, m)))
     mu = [CAR if k in cars else WALK for k in range(m)]
@@ -260,7 +251,7 @@ def _route_of(inst, Pi, Theta, k):
 
 
 def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_tries: int = 20):
-    """Returns a neighboring solution (new lists) and the name of the neighborhood."""
+    """Returns a neighboring solution (new lists), or None if no valid move was found."""
     Pi, Theta, mu, ride = sol
     n, m = len(Pi), len(mu)
     jobs, elig = inst.jobs, inst.elig
@@ -281,7 +272,7 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
             nPi[i1], nPi[i2] = j2, j1
             nTh = Theta[:]
             nTh[j1], nTh[j2] = t1, t2
-            return (nPi, nTh, mu, ride), "SP"
+            return nPi, nTh, mu, ride
         if z < prm.sigma_SP + prm.sigma_IRS:                            # InRouteSwap
             k = rng.randrange(m)
             R = _route_of(inst, Pi, Theta, k)
@@ -291,7 +282,7 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
             nPi = Pi[:]
             ia, ib = nPi.index(ja), nPi.index(jb)
             nPi[ia], nPi[ib] = jb, ja
-            return (nPi, Theta, mu, ride), "IRS"
+            return nPi, Theta, mu, ride
         if z < prm.sigma_SP + prm.sigma_IRS + prm.sigma_CM and m > inst.V:   # ChangeMode (A20)
             cars = [k for k in range(m) if mu[k] == CAR]
             walks = [k for k in range(m) if mu[k] == WALK]
@@ -304,7 +295,7 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
             same = inst.e[k1] == inst.e[k2]
             nride = [(k2 if same else -1) if d == k1 else d for d in ride]
             nride[k2] = -1
-            return (Pi, Theta, nmu, nride), "CM"
+            return Pi, Theta, nmu, nride
         z0 = prm.sigma_SP + prm.sigma_IRS + prm.sigma_CM
         if z0 <= z < z0 + prm.sigma_AR:                                 # AssignRide (I10)
             w = rng.randrange(m)
@@ -318,7 +309,7 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
                 continue
             nride = ride[:]
             nride[w] = rng.choice(opts)
-            return (Pi, Theta, mu, nride), "AR"
+            return Pi, Theta, mu, nride
         # MovePatient (main neighborhood)
         j = rng.randrange(n)
         i_new = rng.randrange(n)
@@ -334,21 +325,22 @@ def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_t
         nPi.insert(i_new, j)
         nTh = Theta[:]
         nTh[j] = th
-        return (nPi, nTh, mu, ride), "MP"
-    return None, None
+        return nPi, nTh, mu, ride
+    return None
 
 
 # --------------------------------------------------------------- 2d SA
-def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose: bool = False,
+def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1,
                         init=None, t0_scale: float = 1.0) -> Result:
     """init: start solution (Pi, Theta, mu, ride) instead of a random one; t0_scale scales T0 (I13 pass 2)."""
     rng = random.Random(seed)
     if not inst.jobs:
-        return Result(0.0, [], [], [WALK] * len(inst.e), {}, {"cost": 0, "n_jobs": 0}, {}, [0.0] * len(inst.e))
+        m = len(inst.e)
+        return Result(0.0, [], [], [WALK] * m, [[] for _ in range(m)], {"cost": 0, "n_jobs": 0}, {}, [0.0] * m)
     if not inst.e:
         raise ValueError(f"day {inst.day}: jobs exist, but no caregiver is scheduled")
     # A19: rescale T0, Tf like Ceschia et al. (Sec. 6.2): ratio of the mean pairwise travel time to that of
-    # the Kummer training instances (ref_travel ~ 18 min); tau_bar (nearest neighbors) would underestimate it
+    # the Kummer training instances (ref_travel ~ 18 min)
     phi = inst.tau_avg / prm.ref_travel if inst.tau_avg > 0 else 1.0
     phi *= prm.w1 / prm.ref_w1          # costs scale with w1, so T must scale too (I9)
     T0, Tf = max(phi * prm.T0 * t0_scale, phi * prm.Tf * 1.01), phi * prm.Tf
@@ -360,32 +352,25 @@ def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1, verbose
     f, _ = decode(inst, *sol, prm)
     best, fbest = sol, f
     T, it = T0, 0
-    stats = {"MP": [0, 0], "SP": [0, 0], "IRS": [0, 0], "CM": [0, 0], "AR": [0, 0]}
     while it < I:
         sampled = accepted = 0
         while sampled < Ns and accepted < prm.rho * Ns and it < I:     # Cut-off
-            neu, kind = random_move(inst, sol, prm, rng)
+            neu = random_move(inst, sol, prm, rng)
             sampled += 1
             it += 1
             if neu is None:
                 continue
             fneu, _ = decode(inst, *neu, prm)
             delta = fneu - f
-            stats[kind][0] += 1
             if delta <= 0 or rng.random() < math.exp(-delta / T):      # Metropolis
                 sol, f = neu, fneu
                 accepted += 1
-                stats[kind][1] += 1
                 if f < fbest - 1e-9:
                     best, fbest = sol, f
         T *= prm.alpha
         L_rest = max(1.0, math.log(Tf / T) / math.log(prm.alpha)) if T > Tf else 1.0
         Ns = (I - it) / L_rest
-        if verbose and it % 50_000 < sampled:
-            print(f"  it={it:>8} T={T:7.3f} f={f:9.2f} best={fbest:9.2f}")
-    res = evaluate(inst, best, prm)
-    res.kpi["moves"] = stats
-    return res
+    return evaluate(inst, best, prm)
 
 
 def evaluate(inst: DayInstance, sol, prm: SAParams) -> Result:

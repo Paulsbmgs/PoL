@@ -64,7 +64,7 @@ def core_teams(insts, results, size: int) -> dict:
     count = {}
     for inst in insts:
         res = results[inst.day]
-        for k_loc, route in enumerate(res.routes) if not isinstance(res.routes, dict) else res.routes.items():
+        for k_loc, route in enumerate(res.routes):
             for j, _ in route:
                 key = (inst.jobs[j].patient, inst.nurse_ids[k_loc])
                 count[key] = count.get(key, 0) + 1
@@ -146,7 +146,7 @@ def write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, sele
     rows, kpis = [], {}
     for inst in insts:
         d, res = inst.day, results[inst.day]
-        for k_loc, route in res.routes.items() if isinstance(res.routes, dict) else enumerate(res.routes):
+        for k_loc, route in enumerate(res.routes):
             k = inst.nurse_ids[k_loc]
             drv = res.ride[k_loc] if res.ride else -1
             ride_with = inst.nurse_ids[drv] + 1 if drv >= 0 and route else None
@@ -159,14 +159,7 @@ def write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, sele
                     "window": f"{hhmm(job.a)}-{hhmm(job.b)}", "start": hhmm(s),
                     "end": hhmm(s + job.p), "duration": job.p, "tardiness": res.tard.get((j, k_loc), 0.0),
                 })
-        kp = dict(res.kpi)
-        kp = {key: ({str(a + 1): b for a, b in v.items()} if isinstance(v, dict) and key != "moves" else v)
-              for key, v in kp.items()}
-        if "car_nurses" in kp:
-            kp["car_nurses"] = [k + 1 for k in kp["car_nurses"]]
-        if "ride_with" in kp:                          # rider -> driver, 1-based like everywhere else
-            kp["ride_with"] = {str(int(a) + 1): b + 1 for a, b in res.kpi["ride_with"].items()}
-        kpis[DAYS[d]] = kp
+        kpis[DAYS[d]] = res.kpi
     routes = pd.DataFrame(rows)
     if "ride_with" in routes:
         routes["ride_with"] = routes["ride_with"].astype("Int64")   # driver no., empty = no ride
@@ -256,8 +249,7 @@ if __name__ == "__main__":
     ap.add_argument("--runs", type=int, help="SA runs per day (Ceschia: 10)")
     ap.add_argument("--max-iter", type=int, help="feedback iterations (1 = none)")
     ap.add_argument("--workers", type=int, help="processes for parallel days (default: number of CPUs)")
-    ap.add_argument("--beta", type=float, help="buffer for staffing demand (A18)")
-    ap.add_argument("--solver", choices=["auto", "gurobi", "cbc", "highs"], help="MILP solver for step 1")
+    ap.add_argument("--solver", choices=["auto", "gurobi", "cbc"], help="MILP solver for step 1")
     ap.add_argument("--no-n4", action="store_true", help="disable the weekend constraint (N4)")
     ap.add_argument("--no-viz", action="store_true", help="do not write routes.html / travel_matrix.html")
     a = ap.parse_args()
@@ -266,7 +258,6 @@ if __name__ == "__main__":
     if a.runs: P.main.runs = a.runs
     if a.max_iter: P.main.max_iter = a.max_iter
     if a.workers: P.main.workers = a.workers
-    if a.beta: P.data.beta = a.beta
     if a.solver: P.shift.solver = a.solver
     if a.no_n4: P.shift.weekend_max = None
     main(a.xlsx, P, a.out, viz=not a.no_viz)

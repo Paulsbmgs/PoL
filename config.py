@@ -33,7 +33,6 @@ class DataParams:
     double_share: float = 0.5      # q = 2 from 50 % double visits                   // A10
     # time-of-day slots in minutes from 08:00: morning < 11:00, midday < 14:30, afternoon < 17:00, otherwise evening
     slot_bounds: tuple = (180, 390, 540)
-    beta: float = 1.2              # buffer for staffing demand                      // A18
     park_time: int = 4             # parking time per car trip                       // A12
     # ---- I1: synthetic travel times instead of OSRM/Google Maps (see README)
     car_speed_kmh: float = 25.0    # average urban speed by car                      // I1
@@ -53,7 +52,7 @@ class ShiftParams:
     c_o: float = 1.0                                       # cost of overstaffing per slot
     weekend_max: int | None = 1                            # (N4), None disables it
     time_limit: int = 60                                   # seconds
-    solver: str = "auto"                                   # "gurobi" | "cbc" | "highs" | "auto" (Gurobi, otherwise CBC)
+    solver: str = "auto"                                   # "gurobi" | "cbc" | "auto" (Gurobi, otherwise CBC)
     # avail[k][d] = 0 for vacation or requested day off; None = all available
     avail: list | None = None
 
@@ -92,7 +91,6 @@ class SAParams:
     I: int = 100_000               # A19 states 10^6; default is smaller here for quick test runs (I3)
     ref_travel: float = 18.0       # mean pairwise travel time of the Kummer instances, for scaling T // A19
     ref_w1: float = 1 / 3          # travel weight T0/Tf were tuned for (Ceschia); T is scaled by w1/ref_w1 // I9
-    initial_sorted: bool = False   # initial permutation random (Ceschia) or sorted by a[j]
 
 
 @dataclass

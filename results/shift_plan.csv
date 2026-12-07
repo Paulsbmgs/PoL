@@ -1,11 +1,11 @@
 ,Mon,Tue,Wed,Thu,Fri,Sat,Sun
-Caregiver 1,M,M,A,M,A,off,off
-Caregiver 2,A,A,M,A,A,off,off
-Caregiver 3,off,A,A,M,M,off,A
-Caregiver 4,A,M,M,M,off,off,M
-Caregiver 5,M,off,M,M,M,A,off
-Caregiver 6,A,M,M,off,A,M,off
-Caregiver 7,M,M,M,A,M,off,off
-Caregiver 8,M,M,M,A,M,off,off
-Caregiver 9,M,M,off,M,M,M,off
-Caregiver 10,off,M,M,M,M,off,M
+Caregiver 1,A,M,A,A,off,off,M
+Caregiver 2,M,A,M,M,A,off,off
+Caregiver 3,A,A,off,M,M,A,off
+Caregiver 4,M,M,A,A,M,off,off
+Caregiver 5,M,off,M,M,M,off,A
+Caregiver 6,off,M,M,A,A,off,M
+Caregiver 7,M,M,A,off,M,off,A
+Caregiver 8,off,M,M,M,M,A,off
+Caregiver 9,A,M,A,M,off,M,off
+Caregiver 10,M,M,M,off,M,M,off

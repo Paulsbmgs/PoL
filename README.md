@@ -72,8 +72,8 @@ pip install -r requirements.txt                # install the packages into .venv
 
 Activate the environment again in every new terminal (`source .venv/bin/activate`); the prompt then starts with `(.venv)`. In VS Code, select `.venv` once via "Python: Select Interpreter". Without the activated `.venv`, Python reports errors such as `No module named 'pulp'`.
 
-Python 3.9 or newer. Important: `pulp<3`, because PuLP 4 no longer ships the CBC solver
-(the code then falls back to HiGHS, which has to be installed separately).
+Python 3.9 or newer. Important: `pulp<3`, because PuLP 4 no longer ships the CBC solver.
+Gurobi (`gurobipy`) is optional; without it, the code uses CBC.
 
 ## Usage
 
@@ -105,7 +105,7 @@ The parameters are nested, from the outside to the inside:
 Worst-case effort: `max-iter × 7 days × runs × I` SA moves, with the defaults 5 × 7 × 3 × 100,000 ≈ 10.5 million.
 `I` and `runs` improve the routes for a given shift plan, `max-iter` improves the interplay between shift plan and routes.
 
-Further options: `--beta` (buffer for the staffing demand, A18), `--solver auto|gurobi|cbc|highs` (MILP solver for step 1), `--no-n4` (disable the weekend constraint N4), `--no-viz` (skip the HTML visualization), `--xlsx` (input file), `--out` (output folder, default `results/`).
+Further options: `--solver auto|gurobi|cbc` (MILP solver for step 1), `--no-n4` (disable the weekend constraint N4), `--no-viz` (skip the HTML visualization), `--xlsx` (input file), `--out` (output folder, default `results/`).
 
 **Reproducibility:** all random decisions use fixed seeds. The random addresses use `seed = 42` (`config.py`), each SA run uses the seed `1000 × feedback round + run` (1001, 1002, 1003, 2001, …). With the same input, parameters and solver, every call of `main.py` therefore returns exactly the same solution, independent of `--workers`.
 
@@ -141,7 +141,7 @@ calibrated" are starting points for experiments.
 | A15 | Caregiver k is eligible for job j if the shift allows the visit: e_k ≤ b_j − p_j (the visit can start early enough to end within the window) and a_j + p_j ≤ l_k. | Prevents, for example, assigning an evening visit to a morning shift. Replaces the skill compatibility of Ceschia et al. |
 | A16 | Tardiness is soft; starting a visit before a_j is not allowed (the caregiver waits). Weights w1 = w2 = w3 = w4 = 1/4 (travel time, total tardiness, max. tardiness, overtime; to be calibrated). | Ceschia et al. use w1 = w2 = w3 = 1/3 without overtime; the overtime term was added with the same weight. |
 | A17 | All data are deterministic; absences, cancellations and breakdowns are not considered. | Disruptions are a separate part of the project (challenge 2). |
-| A18 | Staffing demand for step 1: workload of a job = q_j · (p_j + mean travel time), spread evenly over its time window into 30-min slots; r[d,t] = ⌈beta · workload / 30⌉ with buffer beta = 1.2. | Simple, transparent coupling of the two stages; errors of beta are corrected by the feedback loop. |
+| A18 | Staffing demand for step 1: workload of a job = q_j · (p_j + mean travel time), spread evenly over its time window into 30-min slots; r[d,t] = ⌈workload / 30⌉ (no safety buffer). | Simple, transparent coupling of the two stages; errors of the estimate are corrected by the feedback loop. A buffer of 1.2 was tested and removed: it inflated the weekday peaks, pulled a shift away from Sunday and left 50 min overtime per week instead of 0 at practically the same route cost. |
 | A19 | SA parameters (T0 = 6.11, Tf = 0.13, alpha, rho, neighborhood probabilities) from Ceschia et al., Table 3. T0 and Tf are rescaled to our instances (I7, I9). Nominal I = 10^6 iterations per run. | Ceschia et al. rescale the temperatures in the same way (Sec. 6.2). 10^6 instead of their 10^8 because of Python; our instances with about 65 jobs are small. |
 | A20 | New neighborhood ChangeMode (CM, `sigma_CM = 0.04`, to be calibrated): one car caregiver gives the car to a walker. | Needed for the choice of transport mode, which Ceschia et al. do not model. |
 
@@ -151,7 +151,7 @@ The following assumptions were added during implementation (marked `// I..` in t
 
 | No. | Assumption | Reason |
 | --- | --- | --- |
-| I1 | Synthetic travel times instead of OSRM or Google Maps: straight-line distance x 1.3 detour factor, car 25 km/h plus 4 min parking (A12), walking 4.8 km/h. The matrices are therefore symmetric. | No network access to a routing service required. To replace, only swap `travel_matrices()` in `step0_data.py`. |
+| I1 | Synthetic travel times instead of OSRM or Google Maps: straight-line distance (Pythagoras on a flat map, enough below 5 km) x 1.3 detour factor, car 25 km/h plus 4 min parking (A12), walking 4.8 km/h. The matrices are therefore symmetric. | No network access to a routing service required. To replace, only swap `travel_matrices()` in `step0_data.py`. |
 | I2 | Area centers (Algés, Linda-a-Velha, Carnaxide, Outurela, Barronhos) = place locations from OpenStreetMap (Nominatim); random address within a radius of 0.6 km. Depot = APOIO headquarters (38.7241, −9.2237), coordinates taken from Google Maps. | Random addresses are required for data protection (A11); the coordinates are approximations and should be checked. |
 | I3 | Default I = 100,000 SA iterations and 3 runs per day instead of 10^6 and 10. | A run with 10^6 takes about 25 s per day in Python; less is enough for testing. Adjustable via `--iters` and `--runs`. |
 | I4 | For tau_bar in step 0, the average staffing of 10 x 5 / 7 ≈ 7.1 caregivers is used, i.e. a car share of 4 / 7.1. | K_d is not yet known before step 1. In step 2, tau_bar is recalculated per day with the actual K_d. |
@@ -168,13 +168,13 @@ The following assumptions were added during implementation (marked `// I..` in t
 ## First observations from the test run
 
 * Step 0 yields 58 to 65 jobs on weekdays (5 to 7 double visits) and 27 per day at the weekend. This is close to the 60 to 67 visits per weekday and about 27 per weekend day observed in the data.
-* The demand r[d,t] has a clear peak on weekdays between 12:30 and 14:00 (up to 11 caregivers). Step 1 therefore leaves about 30 slots understaffed.
-* On weekdays, step 2 finds routes with almost no tardiness and no overtime. On Sunday, with 3 caregivers, about 36 min of overtime occur.
-* The feedback loop changes little: with n_min = n_max = 5 there are exactly 50 shifts per week, and (N4) limits the weekend. A higher r on Sunday can therefore hardly bring additional staff. This means that 10 caregivers are not enough for the demand as modeled, or that (N4) or c_u should be reconsidered.
+* The demand r[d,t] has a clear peak on weekdays around 13:00 (up to 11 caregivers in one slot). Step 1 leaves 8 slots understaffed (10 against the raised demand of the selected iteration), all of them in this midday peak.
+* Step 2 finds routes with little tardiness (38 min per week, at most 7 min per visit) and almost no overtime (8 min per week). Weekends are staffed with 4 caregivers each and have neither tardiness nor overtime.
+* The feedback loop stops after 2 iterations without critical slots. With n_min = n_max = 5 there are exactly 50 shifts per week, so a higher demand can only move shifts, not add staff; the remaining midday understaffing therefore cannot be removed with 10 caregivers.
 
 ## Next steps
 
 * Integrate real travel times (OSRM) and check the area coordinates
 * Benchmark: evaluate the observed plan from the data (same weekday) with the same objective function
-* Calibrate parameters (beta, w4, sigma_CM) and use delta evaluation or numba for 10^6 iterations
+* Calibrate parameters (w4, sigma_CM) and use delta evaluation or numba for 10^6 iterations
 * Visualization: written by `main.py` at the end of every run; `python3 data_visualization.py` re-renders it and opens it in the browser (map tiles are downloaded once to `map_cache/`)

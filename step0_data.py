@@ -43,9 +43,7 @@ class Job:
     a: int            # earliest service start (min from 08:00)
     b: int            # latest service end (whole visit inside [a, b], I8)
     p: int            # service duration
-    q: int            # 1 or 2 caregivers
-    dmin: int = 0
-    dmax: int = 0
+    q: int            # 1 or 2 caregivers (2 = both start together)
     freq: float = 0.0
 
 
@@ -55,10 +53,8 @@ class Prepared:
     tau_car: np.ndarray          # (n+1) x (n+1), index 0 = depot
     tau_walk: np.ndarray
     r: np.ndarray                # 7 x 24
-    load: np.ndarray             # 7 x 24 working minutes
     tau_bar: float
     nodes: pd.DataFrame          # nodes with patient, area, lat, lon
-    visits: pd.DataFrame         # constructed visits (for benchmark / plots)
     tau_drive: np.ndarray | None = None  # pure driving time without parking (car sharing, I10)
 
 
@@ -157,7 +153,7 @@ def build_jobs(visits: pd.DataFrame, prm: DataParams) -> tuple[list[Job], pd.Dat
         b = max(b, min(HORIZON, a + p))                                      # visit must fit
         a = min(a, b - p)
         q = 2 if (grp["ncg"] >= 2).mean() >= prm.double_share else 1        # A10
-        jobs.append(Job(len(jobs), int(i), int(d), g, loc_of[i], a, b, p, q, 0, 0, round(freq, 2)))
+        jobs.append(Job(len(jobs), int(i), int(d), g, loc_of[i], a, b, p, q, round(freq, 2)))
 
     nodes = pd.DataFrame({"node": [0] + [loc_of[p] for p in patients],
                           "patient": [0] + patients,
@@ -166,13 +162,19 @@ def build_jobs(visits: pd.DataFrame, prm: DataParams) -> tuple[list[Job], pd.Dat
 
 
 # ------------------------------------------------------------ Travel times
-def _haversine_km(lat1, lon1, lat2, lon2):
-    R = 6371.0
-    p1, p2 = np.radians(lat1), np.radians(lat2)
-    dphi = p2 - p1
-    dlmb = np.radians(lon2) - np.radians(lon1)
-    h = np.sin(dphi / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dlmb / 2) ** 2
-    return 2 * R * np.arcsin(np.sqrt(h))
+KM_PER_DEG = 111.0  # length of one degree of latitude in km
+
+
+def _road_km(nodes: pd.DataFrame, prm: DataParams) -> np.ndarray:
+    """Road distance between all nodes (I1): straight line * detour factor.
+
+    The straight line uses Pythagoras on a locally flat map; for distances below 5 km
+    the curvature of the earth is negligible. One degree of longitude is cos(lat) shorter.
+    """
+    la, lo = nodes["lat"].to_numpy(), nodes["lon"].to_numpy()
+    dy = (la[:, None] - la[None, :]) * KM_PER_DEG
+    dx = (lo[:, None] - lo[None, :]) * KM_PER_DEG * math.cos(math.radians(la.mean()))
+    return np.sqrt(dx ** 2 + dy ** 2) * prm.detour
 
 
 def random_addresses(nodes: pd.DataFrame, prm: DataParams) -> pd.DataFrame:
@@ -185,8 +187,8 @@ def random_addresses(nodes: pd.DataFrame, prm: DataParams) -> pd.DataFrame:
         c_lat, c_lon = AREA_CENTERS[row["area"]]
         rad = prm.addr_radius_km * math.sqrt(rng.random())
         ang = rng.random() * 2 * math.pi
-        lat.append(c_lat + rad * math.cos(ang) / 111.0)
-        lon.append(c_lon + rad * math.sin(ang) / (111.0 * math.cos(math.radians(c_lat))))
+        lat.append(c_lat + rad * math.cos(ang) / KM_PER_DEG)
+        lon.append(c_lon + rad * math.sin(ang) / (KM_PER_DEG * math.cos(math.radians(c_lat))))
     nodes = nodes.copy()
     nodes["lat"], nodes["lon"] = lat, lon
     return nodes
@@ -198,8 +200,7 @@ def travel_matrices(nodes: pd.DataFrame, prm: DataParams) -> tuple[np.ndarray, n
     The matrices are therefore symmetric. With real OSRM data, simply replace this
     function; the rest of the code only expects two (n+1)x(n+1) arrays.
     """
-    la, lo = nodes["lat"].to_numpy(), nodes["lon"].to_numpy()
-    dist = _haversine_km(la[:, None], lo[:, None], la[None, :], lo[None, :]) * prm.detour
+    dist = _road_km(nodes, prm)
     walk = np.ceil(dist / prm.walk_speed_kmh * 60)
     car = np.ceil(dist / prm.car_speed_kmh * 60) + prm.park_time                       # line 20
     np.fill_diagonal(walk, 0); np.fill_diagonal(car, 0)
@@ -211,9 +212,7 @@ def travel_matrices(nodes: pd.DataFrame, prm: DataParams) -> tuple[np.ndarray, n
 
 def drive_matrix(nodes: pd.DataFrame, prm: DataParams) -> np.ndarray:
     """Pure driving time without parking (I10: dropping off / picking up a passenger needs no parking)."""
-    la, lo = nodes["lat"].to_numpy(), nodes["lon"].to_numpy()
-    dist = _haversine_km(la[:, None], lo[:, None], la[None, :], lo[None, :]) * prm.detour
-    drive = np.ceil(dist / prm.car_speed_kmh * 60)
+    drive = np.ceil(_road_km(nodes, prm) / prm.car_speed_kmh * 60)
     np.fill_diagonal(drive, 0)
     return drive.astype(np.int32)
 
@@ -253,7 +252,7 @@ def slots_overlapping(lo: float, hi: float) -> list[int]:
     return list(range(t0, max(t0, t1) + 1))
 
 
-def staffing_demand(jobs_by_day, tau_bar, beta):
+def staffing_demand(jobs_by_day, tau_bar):
     """Lines 23 to 29 (A18)."""
     load = np.zeros((7, N_SLOTS))
     qmax = np.zeros((7, N_SLOTS), dtype=int)
@@ -264,9 +263,8 @@ def staffing_demand(jobs_by_day, tau_bar, beta):
             for t in ts:
                 load[d, t] += w / len(ts)
                 qmax[d, t] = max(qmax[d, t], j.q)
-    r = np.ceil(beta * load / SLOT_LEN).astype(int)
-    r = np.maximum(r, qmax)
-    return r, load
+    r = np.ceil(load / SLOT_LEN).astype(int)
+    return np.maximum(r, qmax)
 
 
 # ------------------------------------------------------------------- Overall
@@ -281,8 +279,8 @@ def prepare(xlsx_path: str, prm: DataParams, n_nurses: int = 10, V: int = 4,
     car_share = min(1.0, V / (n_nurses * shifts_per_week / 7))
     tau_bar = mean_nn_travel([j.loc for j in jobs], tau_car, tau_walk, car_share)
     by_day = {d: [j for j in jobs if j.day == d] for d in range(7)}
-    r, load = staffing_demand(by_day, tau_bar, prm.beta)
-    return Prepared(by_day, tau_car, tau_walk, r, load, tau_bar, nodes, visits, drive_matrix(nodes, prm))
+    r = staffing_demand(by_day, tau_bar)
+    return Prepared(by_day, tau_car, tau_walk, r, tau_bar, nodes, drive_matrix(nodes, prm))
 
 
 def jobs_frame(prep: Prepared) -> pd.DataFrame:

@@ -1,4 +1,4 @@
-"""Step 1: deterministic shift planning model (ALGORITHM 1), PuLP + CBC."""
+"""Step 1: deterministic shift planning model (ALGORITHM 1), PuLP with Gurobi or CBC."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -30,30 +30,20 @@ def coverage() -> dict[tuple[str, int], int]:
             for s, (e, l) in SHIFTS.items() for t in range(N_SLOTS)}
 
 
-def _var(model, name, lowBound=None, cat="Continuous"):
-    """Create a variable, compatible with PuLP 2.x (LpVariable) and 4.x (model.add_variable)."""
-    if hasattr(model, "add_variable"):
-        return model.add_variable(name, lowBound=lowBound, cat=cat)
-    return pulp.LpVariable(name, lowBound=lowBound, cat=cat)
-
-
 def _solver(name, msg, time_limit):
-    """Choose the solver: "gurobi", "cbc", "highs" or "auto" (Gurobi if available, otherwise CBC, otherwise HiGHS).
+    """Choose the solver: "gurobi", "cbc" or "auto" (Gurobi if installed, otherwise CBC, which comes with PuLP).
 
     Gurobi runs via gurobipy (pip install gurobipy). Without a license, the restricted
     pip license applies (max. 2000 variables and constraints); the model here has
     476 variables and about 270 constraints and therefore fits.
     """
-    name = name.lower()
-    if name in ("gurobi", "auto"):
+    if name != "cbc":
         g = pulp.GUROBI(msg=msg, timeLimit=time_limit)
         if g.available():
             return g
         if name == "gurobi":
             raise RuntimeError("Gurobi not available: pip install gurobipy (and set up a license if needed)")
-    if name in ("cbc", "auto") and hasattr(pulp, "PULP_CBC_CMD"):
-        return pulp.PULP_CBC_CMD(msg=msg, timeLimit=time_limit)
-    return pulp.HiGHS(msg=msg, timeLimit=time_limit)
+    return pulp.PULP_CBC_CMD(msg=msg, timeLimit=time_limit)
 
 
 def _build(r, prm: ShiftParams, n_min, weekend_max):
@@ -61,9 +51,9 @@ def _build(r, prm: ShiftParams, n_min, weekend_max):
     avail = prm.avail or [[1] * 7 for _ in K]
     cov = coverage()
     m = pulp.LpProblem("ShiftPlanning", pulp.LpMinimize)
-    x = {k: {d: {s: _var(m, f"x_{k}_{d}_{s}", cat="Binary") for s in S} for d in D} for k in K}
-    u = {d: {t: _var(m, f"u_{d}_{t}", lowBound=0) for t in T} for d in D}
-    o = {d: {t: _var(m, f"o_{d}_{t}", lowBound=0) for t in T} for d in D}
+    x = {k: {d: {s: pulp.LpVariable(f"x_{k}_{d}_{s}", cat="Binary") for s in S} for d in D} for k in K}
+    u = {d: {t: pulp.LpVariable(f"u_{d}_{t}", lowBound=0) for t in T} for d in D}
+    o = {d: {t: pulp.LpVariable(f"o_{d}_{t}", lowBound=0) for t in T} for d in D}
     m += pulp.lpSum(prm.c_u * u[d][t] + prm.c_o * o[d][t] for d in D for t in T)        # (Z1)
     for k in K:
         for d in D:

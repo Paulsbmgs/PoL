@@ -231,19 +231,6 @@ def mean_nn_travel(locs, tau_car, tau_walk, car_share: float, k: int = 3) -> flo
     return car_share * vals[0] + (1 - car_share) * vals[1]
 
 
-def mean_pair_travel(locs, tau_car, tau_walk, car_share: float) -> float:
-    """Mean travel time over all pairs of locations, mode mix car_share.
-
-    Same measure as the "average distance" Ceschia et al. (Sec. 6.2, Table 1) use to rescale T0 and Tf.
-    """
-    locs = sorted(set(locs))
-    n = len(locs)
-    if n < 2:
-        return 0.0
-    vals = [M[np.ix_(locs, locs)].sum() / (n * (n - 1)) for M in (tau_car, tau_walk)]  # diagonal is 0
-    return car_share * vals[0] + (1 - car_share) * vals[1]
-
-
 # -------------------------------------------------------------- Demand r[d,t]
 def slots_overlapping(lo: float, hi: float) -> list[int]:
     """Slots t (0-based, [30t, 30t+30)) that intersect the interval [lo, hi]."""

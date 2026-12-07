@@ -2,7 +2,7 @@
 %  Code-Dokumentation: APOIO SAD - Schicht- und Tourenplanung
 %  Kompilieren: pdflatex Code_Dokumentation.tex (zweimal, wegen Inhaltsverzeichnis)
 %  Die Code-Ausschnitte wurden automatisch aus dem Repository übernommen
-%  (Stand: Commit 63b2d82); die Zeilennummern entsprechen den Originaldateien.
+%  (Stand: Commit 05f973b); die Zeilennummern entsprechen den Originaldateien.
 % ============================================================================
 \documentclass[11pt,a4paper]{article}
 
@@ -107,7 +107,7 @@
   \begin{tabular}{ll}
     Module:     & \file{config.py}, \file{step0_data.py}, \file{step1_shifts.py}, \file{step2_sa.py}, \file{main.py}\\
     Sprache:    & Python $\geq$ 3.9 (pandas, NumPy, PuLP, optional Gurobi)\\
-    Code-Stand: & Commit \texttt{63b2d82}\\
+    Code-Stand: & Commit \texttt{05f973b}\\
   \end{tabular}
   \vspace{2cm}
 \end{titlepage}
@@ -321,7 +321,7 @@ class SAParams:
     w2: float = 1 / 4              # total tardiness
     w3: float = 1 / 4              # max. tardiness
     w4: float = 1 / 4              # overtime (to be calibrated)
-    T0: float = 6.11
+    T0: float = 6.11               # start and end temperature, unchanged from Ceschia et al. // A19, I7
     Tf: float = 0.13
     alpha: float = 0.9863
     rho: float = 0.063
@@ -342,7 +342,7 @@ Grundparameter für \textbf{Schritt 2}, übernommen aus Ceschia et al.\ (2024), 
 \end{itemize}
 \end{aufgabe}
 
-\begin{lstlisting}[firstnumber=75,title={\codetitle{config.py}{75}{93}}]
+\begin{lstlisting}[firstnumber=75,title={\codetitle{config.py}{75}{91}}]
     # ---- car sharing (I10): a driver drops walkers of the same shift at their first patient
     #      at the start of the shift and picks them up after their last patient
     sigma_AR: float = 0.04         # new neighborhood AssignRide; 0 disables car sharing // I10
@@ -360,8 +360,6 @@ Grundparameter für \textbf{Schritt 2}, übernommen aus Ceschia et al.\ (2024), 
     cont_pool: int = 3             # core team size per patient                       // I13
     cont_t0: float = 0.3           # pass 2 starts from the pass-1 solution at cont_t0 * T0 // I13
     I: int = 100_000               # A19 states 10^6; default is smaller here for quick test runs (I3)
-    ref_travel: float = 18.0       # mean pairwise travel time of the Kummer instances, for scaling T // A19
-    ref_w1: float = 1 / 3          # travel weight T0/Tf were tuned for (Ceschia); T is scaled by w1/ref_w1 // I9
 \end{lstlisting}
 \begin{aufgabe}
 Parameter der \textbf{Erweiterungen}:
@@ -372,14 +370,13 @@ Parameter der \textbf{Erweiterungen}:
   \item \textbf{Wartezeit (I12):} $w_{\mathrm{wait}} = \tfrac18$ pro Minute Leerlauf innerhalb der Tour.
   \item \textbf{Kontinuität (I13):} $w_{\mathrm{cont}} = 2$ pro Besuch außerhalb des Kernteams
         (Größe 3); der 2.~Durchlauf startet bei $0{,}3\cdot T_0$.
-  \item \textbf{Laufzeit und Skalierung:} $I = 100\,000$ Iterationen pro SA-Lauf (I3);
-        Referenzwerte zur Temperaturskalierung: mittlere Reisezeit 18 min, Gewicht $w_1^{\mathrm{ref}}=\tfrac13$ (A19, I9).
+  \item \textbf{Laufzeit:} $I = 100\,000$ Iterationen pro SA-Lauf (I3).
 \end{itemize}
 \end{aufgabe}
 
 \subsection{Parameter der Rückkopplung und Gesamtcontainer}
 
-\begin{lstlisting}[firstnumber=96,title={\codetitle{config.py}{96}{111}}]
+\begin{lstlisting}[firstnumber=94,title={\codetitle{config.py}{94}{109}}]
 @dataclass
 class MainParams:
     """Step 3."""
@@ -816,7 +813,7 @@ Wird beim Car-Sharing (I10) für das Absetzen und Abholen von Mitfahrenden verwe
 geparkt werden muss.
 \end{aufgabe}
 
-\subsection{Mittlere Reisezeiten}
+\subsection{Mittlere Reisezeit zu den nächsten Nachbarn}
 
 \begin{lstlisting}[firstnumber=220,title={\codetitle{step0\_data.py}{220}{231}}]
 def mean_nn_travel(locs, tau_car, tau_walk, car_share: float, k: int = 3) -> float:
@@ -845,31 +842,9 @@ mit Autoanteil $s$. Die Diagonale wird auf $\infty$ gesetzt, damit ein Ort nicht
 $\bar\tau$ schätzt die Fahrtzeit zum \emph{nächsten} Job einer Tour und geht in den Personalbedarf ein.
 \end{aufgabe}
 
-\begin{lstlisting}[firstnumber=234,title={\codetitle{step0\_data.py}{234}{244}}]
-def mean_pair_travel(locs, tau_car, tau_walk, car_share: float) -> float:
-    """Mean travel time over all pairs of locations, mode mix car_share.
-
-    Same measure as the "average distance" Ceschia et al. (Sec. 6.2, Table 1) use to rescale T0 and Tf.
-    """
-    locs = sorted(set(locs))
-    n = len(locs)
-    if n < 2:
-        return 0.0
-    vals = [M[np.ix_(locs, locs)].sum() / (n * (n - 1)) for M in (tau_car, tau_walk)]  # diagonal is 0
-    return car_share * vals[0] + (1 - car_share) * vals[1]
-\end{lstlisting}
-\begin{aufgabe}
-\textbf{Mittlere Reisezeit über alle Paare} ($n = |L|$, Diagonale ist 0):
-\[
-  \tau^{\mathrm{avg}} = s\cdot \frac{\sum_{u\ne v}\tau^{\mathrm{car}}_{uv}}{n(n-1)} + (1-s)\cdot\frac{\sum_{u\ne v}\tau^{\mathrm{walk}}_{uv}}{n(n-1)} .
-\]
-Entspricht der \glqq average distance\grqq{}, mit der Ceschia et al.\ die SA-Temperaturen auf neue Instanzen
-umrechnen (I7, siehe Abschnitt~\ref{sec:sa}).
-\end{aufgabe}
-
 \subsection{Personalbedarf $r_{d,t}$}
 
-\begin{lstlisting}[firstnumber=248,title={\codetitle{step0\_data.py}{248}{252}}]
+\begin{lstlisting}[firstnumber=235,title={\codetitle{step0\_data.py}{235}{239}}]
 def slots_overlapping(lo: float, hi: float) -> list[int]:
     """Slots t (0-based, [30t, 30t+30)) that intersect the interval [lo, hi]."""
     t0 = max(0, int(lo // SLOT_LEN))
@@ -884,7 +859,7 @@ Liefert alle Slots $t$, deren Intervall $[30t, 30t+30)$ das Intervall $[lo,hi]$ 
 (mindestens ein Slot). Wird für den Bedarf und für die kritischen Slots in Schritt 3 verwendet.
 \end{aufgabe}
 
-\begin{lstlisting}[firstnumber=255,title={\codetitle{step0\_data.py}{255}{267}}]
+\begin{lstlisting}[firstnumber=242,title={\codetitle{step0\_data.py}{242}{254}}]
 def staffing_demand(jobs_by_day, tau_bar):
     """Lines 23 to 29 (A18)."""
     load = np.zeros((7, N_SLOTS))
@@ -918,7 +893,7 @@ Ungenauigkeiten dieser Schätzung werden später durch die Rückkopplung (Schrit
 
 \subsection{Gesamtfunktion \texttt{prepare} und Export}
 
-\begin{lstlisting}[firstnumber=271,title={\codetitle{step0\_data.py}{271}{283}}]
+\begin{lstlisting}[firstnumber=258,title={\codetitle{step0\_data.py}{258}{270}}]
 def prepare(xlsx_path: str, prm: DataParams, n_nurses: int = 10, V: int = 4,
             shifts_per_week: int = 5) -> Prepared:
     rows = load_rows(xlsx_path, prm)
@@ -942,7 +917,7 @@ unbekannt ist, wird für den Autoanteil die \emph{durchschnittliche} Besetzung v
 \]
 \end{aufgabe}
 
-\begin{lstlisting}[firstnumber=286,title={\codetitle{step0\_data.py}{286}{288}}]
+\begin{lstlisting}[firstnumber=273,title={\codetitle{step0\_data.py}{273}{275}}]
 def jobs_frame(prep: Prepared) -> pd.DataFrame:
     rows = [vars(j) | {"weekday": DAYS[j.day]} for J in prep.jobs.values() for j in J]
     return pd.DataFrame(rows)
@@ -1219,7 +1194,7 @@ Symbolische Konstanten für das Verkehrsmittel. Da \code{tau = (tau_car, tau_wal
 
 \subsection{Tagesinstanz (\texttt{DayInstance})}
 
-\begin{lstlisting}[firstnumber=25,title={\codetitle{step2\_sa.py}{25}{38}}]
+\begin{lstlisting}[firstnumber=25,title={\codetitle{step2\_sa.py}{25}{37}}]
 @dataclass
 class DayInstance:
     day: int
@@ -1231,7 +1206,6 @@ class DayInstance:
     V: int
     elig: list[list[int]] = field(default_factory=list)
     critical: list[bool] = field(default_factory=list)
-    tau_avg: float = 0.0        # mean travel time over all pairs, used to scale the temperature (A19)
     drive: list = field(default_factory=list)   # pure driving time without parking (I10)
     pref: list = field(default_factory=list)    # I13: per job the local caregivers of the patient's core team
 \end{lstlisting}
@@ -1239,11 +1213,11 @@ class DayInstance:
 Enthält alle Daten eines Tages für das SA: Jobs, globale IDs der eingeplanten Pflegekräfte
 (\code{nurse_ids[k_lokal] = k_global}), Schichtzeiten, Reisezeitmatrizen als \textbf{verschachtelte Python-Listen}
 (Einzelzugriffe sind dort schneller als auf NumPy-Arrays, was bei $10^5$--$10^6$ Decoder-Aufrufen zählt),
-Anzahl Autos, Eignungslisten, Kritikalitäts-Flags, $\tau^{\mathrm{avg}}$, Fahrzeitmatrix und
+Anzahl Autos, Eignungslisten, Kritikalitäts-Flags, Fahrzeitmatrix und
 Kernteams.
 \end{aufgabe}
 
-\begin{lstlisting}[firstnumber=40,title={\codetitle{step2\_sa.py}{40}{55}}]
+\begin{lstlisting}[firstnumber=39,title={\codetitle{step2\_sa.py}{39}{52}}]
     @classmethod
     def build(cls, day, jobs, nurse_ids, e, l, tau_car, tau_walk, V, tau_drive=None):
         inst = cls(day, jobs, nurse_ids, e, l, (tau_car.tolist(), tau_walk.tolist()), V)
@@ -1257,8 +1231,6 @@ Kernteams.
                 el = list(range(m))
             inst.elig.append(el)
             inst.critical.append(crit)
-        share = min(1.0, V / m) if m else 0.0
-        inst.tau_avg = mean_pair_travel([j.loc for j in jobs], tau_car, tau_walk, share)
         return inst
 \end{lstlisting}
 \begin{aufgabe}
@@ -1269,11 +1241,10 @@ Baut die Instanz auf und berechnet für jeden Job die \textbf{Menge der geeignet
 Die Pflegekraft muss also spätestens zum letztmöglichen Beginn $b_j-p_j$ im Dienst sein und darf nicht vor
 dem frühestmöglichen Ende $a_j+p_j$ Feierabend haben. Gilt $|E_j| < q_j$, ist der Job \textbf{kritisch}: Er wird
 dann probeweise für alle Pflegekräfte freigegeben (damit das SA überhaupt eine Lösung findet) und in
-Schritt 3 als Signal für zusätzlichen Personalbedarf verwendet. Zum Schluss wird
-$\tau^{\mathrm{avg}}$ mit dem tatsächlichen Autoanteil $s=\min(1, V/m)$ des Tages berechnet (für die Temperatur des SA).
+Schritt 3 als Signal für zusätzlichen Personalbedarf verwendet.
 \end{aufgabe}
 
-\begin{lstlisting}[firstnumber=57,title={\codetitle{step2\_sa.py}{57}{61}}]
+\begin{lstlisting}[firstnumber=54,title={\codetitle{step2\_sa.py}{54}{58}}]
     def set_pools(self, pools: dict):
         """I13: pools = {patient: set of global caregiver ids}; empty dict disables the penalty."""
         loc = {g: k for k, g in enumerate(self.nurse_ids)}
@@ -1288,7 +1259,7 @@ arbeiten. Ein leeres Dictionary schaltet die Kontinuitätsstrafe ab.
 
 \subsection{Ergebnis-Datenklasse}
 
-\begin{lstlisting}[firstnumber=64,title={\codetitle{step2\_sa.py}{64}{74}}]
+\begin{lstlisting}[firstnumber=61,title={\codetitle{step2\_sa.py}{61}{71}}]
 @dataclass
 class Result:
     cost: float
@@ -1309,7 +1280,7 @@ die decodierten Touren (Pflegekraft $\to$ Liste von (Job, Startzeit)), KPIs, Ver
 
 \subsection{Car-Sharing: Absetzen zu Schichtbeginn (\texttt{\_drop\_off})}
 
-\begin{lstlisting}[firstnumber=78,title={\codetitle{step2\_sa.py}{78}{104}}]
+\begin{lstlisting}[firstnumber=75,title={\codetitle{step2\_sa.py}{75}{101}}]
 def _drop_off(inst, Pi, Theta, ride, time, pos, TT, prm):
     """I10, start of shift: each driver takes his riders from the depot to their first patient
     (in the order of their first job in Pi), then starts his own route from the last drop point.
@@ -1356,7 +1327,7 @@ Da Mitfahrende bereits an ihrem ersten Patienten stehen, ist die erste Strecke i
 
 \subsection{Car-Sharing: Abholen zum Schichtende (\texttt{\_pick\_up})}
 
-\begin{lstlisting}[firstnumber=107,title={\codetitle{step2\_sa.py}{107}{132}}]
+\begin{lstlisting}[firstnumber=104,title={\codetitle{step2\_sa.py}{104}{129}}]
 def _pick_up(inst, d, rs, time, pos, TT, ret, OT, W, prm):
     """I10, end of shift: the driver collects his riders (in the order they finish, waiting if
     needed) and drives everyone back to the depot. Sets ret, OT and travel time for the group;
@@ -1407,7 +1378,7 @@ erklärt.
 
 \subsubsection*{Teil 1: Initialisierung}
 
-\begin{lstlisting}[firstnumber=135,title={\codetitle{step2\_sa.py}{135}{152}}]
+\begin{lstlisting}[firstnumber=132,title={\codetitle{step2\_sa.py}{132}{149}}]
 def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = False):
     """Scheduling procedure (FUNCTION DECODE). full=True additionally returns routes and KPIs."""
     jobs, tau = inst.jobs, inst.tau
@@ -1437,7 +1408,7 @@ zusätzlich die Touren und Verspätungen je Besuch gespeichert (nur für die End
 
 \subsubsection*{Teil 2: Startzeiten berechnen (Einzel- und Doppelbesuche)}
 
-\begin{lstlisting}[firstnumber=153,title={\codetitle{step2\_sa.py}{153}{168}}]
+\begin{lstlisting}[firstnumber=150,title={\codetitle{step2\_sa.py}{150}{165}}]
     for j in Pi:
         jb = jobs[j]
         th = Theta[j]
@@ -1470,7 +1441,7 @@ mit zweiter Pflegekraft $c_2$ beginnen beide \textbf{gleichzeitig}; wer zuerst d
 
 \subsubsection*{Teil 3: Buchführung je Besuch}
 
-\begin{lstlisting}[firstnumber=169,title={\codetitle{step2\_sa.py}{169}{186}}]
+\begin{lstlisting}[firstnumber=166,title={\codetitle{step2\_sa.py}{166}{183}}]
         for c, s, dd, arr in pairs:
             if pref and c not in pref[j]:
                 foreign += 1                            # I13: visit by a non-core caregiver
@@ -1511,7 +1482,7 @@ Pflegekraft\grqq{}, sollte bei der Interpretation des KPIs \code{tard_sum} aber 
 
 \subsubsection*{Teil 4: Rückfahrt und Überstunden}
 
-\begin{lstlisting}[firstnumber=187,title={\codetitle{step2\_sa.py}{187}{204}}]
+\begin{lstlisting}[firstnumber=184,title={\codetitle{step2\_sa.py}{184}{201}}]
     OT = [0.0] * m
     ret = [0.0] * m
     in_group = set()
@@ -1544,7 +1515,7 @@ Auch der Rückweg zu Fuß unterliegt der Gehzeitgrenze (I11).
 
 \subsubsection*{Teil 5: Zielfunktion}
 
-\begin{lstlisting}[firstnumber=205,title={\codetitle{step2\_sa.py}{205}{209}}]
+\begin{lstlisting}[firstnumber=202,title={\codetitle{step2\_sa.py}{202}{206}}]
     wait_sum = sum(wait)
     cost = (prm.w1 * sum(TT) + prm.w2 * sum_t + prm.w3 * max_t + prm.w4 * sum(OT)
             + prm.w_walk * walk_ex + prm.w_wait * wait_sum + prm.w_cont * foreign)
@@ -1564,7 +1535,7 @@ Im Normalfall (\code{full=False}) gibt der Decoder hier nur die Kosten zurück.
 
 \subsubsection*{Teil 6: Kennzahlen (nur bei \texttt{full=True})}
 
-\begin{lstlisting}[firstnumber=210,title={\codetitle{step2\_sa.py}{210}{234}}]
+\begin{lstlisting}[firstnumber=207,title={\codetitle{step2\_sa.py}{207}{231}}]
     service = [sum(jobs[j].p for j, _ in routes[k]) for k in range(m)]
     shift_len = [inst.l[k] - inst.e[k] for k in range(m)]
     no = [g + 1 for g in inst.nurse_ids]                 # caregiver numbers 1..10 as in the output files
@@ -1603,7 +1574,7 @@ Schlüssel sind die Pflegekraft-Nummern 1--10, wie in allen Ausgabedateien.
 
 \subsection{Startlösung (\texttt{initial})}
 
-\begin{lstlisting}[firstnumber=238,title={\codetitle{step2\_sa.py}{238}{245}}]
+\begin{lstlisting}[firstnumber=235,title={\codetitle{step2\_sa.py}{235}{242}}]
 def initial(inst: DayInstance, prm: SAParams, rng: random.Random):
     n, m = len(inst.jobs), len(inst.e)
     Pi = list(range(n))
@@ -1625,7 +1596,7 @@ Erzeugt eine \textbf{zufällige Startlösung} (wie bei Ceschia et al.):
 
 \subsection{Nachbarschaften (\texttt{random\_move})}
 
-\begin{lstlisting}[firstnumber=249,title={\codetitle{step2\_sa.py}{249}{250}}]
+\begin{lstlisting}[firstnumber=246,title={\codetitle{step2\_sa.py}{246}{247}}]
 def _route_of(inst, Pi, Theta, k):
     return [j for j in Pi if k in Theta[j]]
 \end{lstlisting}
@@ -1633,7 +1604,7 @@ def _route_of(inst, Pi, Theta, k):
 Hilfsfunktion: Tour $R_k$ der Pflegekraft $k$ = Jobs, an denen $k$ beteiligt ist, in der Reihenfolge von $\Pi$.
 \end{aufgabe}
 
-\begin{lstlisting}[firstnumber=253,title={\codetitle{step2\_sa.py}{253}{259}}]
+\begin{lstlisting}[firstnumber=250,title={\codetitle{step2\_sa.py}{250}{256}}]
 def random_move(inst: DayInstance, sol, prm: SAParams, rng: random.Random, max_tries: int = 20):
     """Returns a neighboring solution (new lists), or None if no valid move was found."""
     Pi, Theta, mu, ride = sol
@@ -1665,7 +1636,7 @@ zurückgegeben. Alle Züge erzeugen \emph{neue} Listen (Kopien), die alte Lösun
 
 \subsubsection*{SwapPatients (SP)}
 
-\begin{lstlisting}[firstnumber=260,title={\codetitle{step2\_sa.py}{260}{275}}]
+\begin{lstlisting}[firstnumber=257,title={\codetitle{step2\_sa.py}{257}{272}}]
         if z < prm.sigma_SP:                                            # SwapPatients
             j1, j2 = rng.sample(range(n), 2)
             if jobs[j1].q != jobs[j2].q:
@@ -1692,7 +1663,7 @@ umgedreht). Der Zug wird verworfen, wenn eine Pflegekraft für den neuen Job nic
 
 \subsubsection*{InRouteSwap (IRS)}
 
-\begin{lstlisting}[firstnumber=276,title={\codetitle{step2\_sa.py}{276}{285}}]
+\begin{lstlisting}[firstnumber=273,title={\codetitle{step2\_sa.py}{273}{282}}]
         if z < prm.sigma_SP + prm.sigma_IRS:                            # InRouteSwap
             k = rng.randrange(m)
             R = _route_of(inst, Pi, Theta, k)
@@ -1711,7 +1682,7 @@ Die Zuordnung $\Theta$ bleibt gleich, es ändert sich nur die Besuchsreihenfolge
 
 \subsubsection*{ChangeMode (CM)}
 
-\begin{lstlisting}[firstnumber=286,title={\codetitle{step2\_sa.py}{286}{298}}]
+\begin{lstlisting}[firstnumber=283,title={\codetitle{step2\_sa.py}{283}{295}}]
         if z < prm.sigma_SP + prm.sigma_IRS + prm.sigma_CM and m > inst.V:   # ChangeMode (A20)
             cars = [k for k in range(m) if mu[k] == CAR]
             walks = [k for k in range(m) if mu[k] == WALK]
@@ -1735,7 +1706,7 @@ dieselbe Schicht haben, sonst gehen sie zu Fuß; $k_2$ selbst ist kein Mitfahrer
 
 \subsubsection*{AssignRide (AR)}
 
-\begin{lstlisting}[firstnumber=299,title={\codetitle{step2\_sa.py}{299}{312}}]
+\begin{lstlisting}[firstnumber=296,title={\codetitle{step2\_sa.py}{296}{309}}]
         z0 = prm.sigma_SP + prm.sigma_IRS + prm.sigma_CM
         if z0 <= z < z0 + prm.sigma_AR:                                 # AssignRide (I10)
             w = rng.randrange(m)
@@ -1763,7 +1734,7 @@ fährt $w$ bereits mit, ist zusätzlich $-1$ (wieder zu Fuß) möglich.
 
 \subsubsection*{MovePatient (MP), Hauptnachbarschaft}
 
-\begin{lstlisting}[firstnumber=313,title={\codetitle{step2\_sa.py}{313}{329}}]
+\begin{lstlisting}[firstnumber=310,title={\codetitle{step2\_sa.py}{310}{326}}]
         # MovePatient (main neighborhood)
         j = rng.randrange(n)
         i_new = rng.randrange(n)
@@ -1792,9 +1763,9 @@ Position noch Pflegekraftmenge (Null-Zug), wird neu gezogen. MP kombiniert damit
 \subsection{Simulated Annealing}
 \label{sec:sa}
 
-\subsubsection*{Teil 1: Temperaturen skalieren und Abkühlplan}
+\subsubsection*{Teil 1: Temperaturen und Abkühlplan}
 
-\begin{lstlisting}[firstnumber=333,title={\codetitle{step2\_sa.py}{333}{349}}]
+\begin{lstlisting}[firstnumber=330,title={\codetitle{step2\_sa.py}{330}{342}}]
 def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1,
                         init=None, t0_scale: float = 1.0) -> Result:
     """init: start solution (Pi, Theta, mu, ride) instead of a random one; t0_scale scales T0 (I13 pass 2)."""
@@ -1804,26 +1775,24 @@ def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1,
         return Result(0.0, [], [], [WALK] * m, [[] for _ in range(m)], {"cost": 0, "n_jobs": 0}, {}, [0.0] * m)
     if not inst.e:
         raise ValueError(f"day {inst.day}: jobs exist, but no caregiver is scheduled")
-    # A19: rescale T0, Tf like Ceschia et al. (Sec. 6.2): ratio of the mean pairwise travel time to that of
-    # the Kummer training instances (ref_travel ~ 18 min)
-    phi = inst.tau_avg / prm.ref_travel if inst.tau_avg > 0 else 1.0
-    phi *= prm.w1 / prm.ref_w1          # costs scale with w1, so T must scale too (I9)
-    T0, Tf = max(phi * prm.T0 * t0_scale, phi * prm.Tf * 1.01), phi * prm.Tf
+    T0, Tf = prm.T0 * t0_scale, prm.Tf                  # original temperatures of Ceschia et al. (A19, I7)
     I = prm.I
     levels = math.log(Tf / T0) / math.log(prm.alpha)
     Ns = I / levels
 \end{lstlisting}
 \begin{aufgabe}
 Leere Tage liefern sofort eine leere Lösung; Jobs ohne Pflegekräfte sind ein Fehler. Danach werden die
-Temperaturen von Ceschia et al.\ \textbf{auf die eigene Instanz umgerechnet} (A19, I7, I9):
+\textbf{Originaltemperaturen von Ceschia et al.} unverändert übernommen (A19, I7):
 \[
-  \varphi = \frac{\tau^{\mathrm{avg}}}{18}\cdot\frac{w_1}{1/3},\qquad
-  T_0' = \max\big(\varphi\, T_0\cdot \kappa,\ 1{,}01\,\varphi\, T_f\big),\qquad
-  T_f' = \varphi\, T_f ,
+  T_0' = \kappa\cdot T_0 = \kappa\cdot 6{,}11,\qquad T_f' = T_f = 0{,}13,
 \]
-wobei $\kappa$ = \code{t0_scale} (1 im 1.~Durchlauf, 0,3 beim Warmstart des 2.~Durchlaufs). Grund: Die
-Akzeptanzwahrscheinlichkeit $e^{-\Delta/T}$ hängt nur vom Verhältnis $\Delta/T$ ab. Da Kostendifferenzen
-$\Delta$ mit der Reisezeitskala und mit $w_1$ wachsen, muss $T$ im gleichen Verhältnis mitwachsen.
+wobei $\kappa$ = \code{t0_scale} (1 im 1.~Durchlauf, 0,3 beim Warmstart des 2.~Durchlaufs).
+Begründung: Die Akzeptanzwahrscheinlichkeit $e^{-\Delta/T}$ hängt vom Verhältnis $\Delta/T$ ab, und die
+Kostendifferenzen $\Delta$ wachsen mit den Reisezeiten. Die Reisezeiten zwischen den Patienten liegen in unseren
+Instanzen in derselben Größenordnung wie in den Instanzen, auf denen Ceschia et al.\ die Temperaturen eingestellt
+haben (mittlere Reisezeit über alle Paare an Wochentagen etwa 20 min). Ein Kalibrierungstest (I9) bestätigt
+das: Werte zwischen dem 0{,}75- und 1{,}5-Fachen der Originaltemperaturen sind gleich gut, deutlich kältere oder
+heißere Einstellungen um 3--5\,\% schlechter.
 
 Bei geometrischer Abkühlung $T\leftarrow\alpha T$ ist die Anzahl der Temperaturstufen und die Zahl der
 Züge pro Stufe
@@ -1836,7 +1805,7 @@ $N_s\approx 100\,000/279\approx 358$.
 
 \subsubsection*{Teil 2: Startlösung}
 
-\begin{lstlisting}[firstnumber=351,title={\codetitle{step2\_sa.py}{351}{354}}]
+\begin{lstlisting}[firstnumber=344,title={\codetitle{step2\_sa.py}{344}{347}}]
     sol = initial(inst, prm, rng) if init is None else init
     f, _ = decode(inst, *sol, prm)
     best, fbest = sol, f
@@ -1849,7 +1818,7 @@ merkt sie als bisher beste Lösung.
 
 \subsubsection*{Teil 3: Hauptschleife mit Metropolis-Kriterium und Cut-off}
 
-\begin{lstlisting}[firstnumber=355,title={\codetitle{step2\_sa.py}{355}{373}}]
+\begin{lstlisting}[firstnumber=348,title={\codetitle{step2\_sa.py}{348}{366}}]
     while it < I:
         sampled = accepted = 0
         while sampled < Ns and accepted < prm.rho * Ns and it < I:     # Cut-off
@@ -1888,7 +1857,7 @@ Durch den Cut-off gesparte Iterationen kommen so den späteren, kälteren Stufen
 Am Ende wird die beste gefundene Lösung vollständig decodiert (Touren, KPIs) und zurückgegeben.
 \end{aufgabe}
 
-\begin{lstlisting}[firstnumber=376,title={\codetitle{step2\_sa.py}{376}{379}}]
+\begin{lstlisting}[firstnumber=369,title={\codetitle{step2\_sa.py}{369}{372}}]
 def evaluate(inst: DayInstance, sol, prm: SAParams) -> Result:
     """Full decode of a solution (Pi, Theta, mu, ride) into a Result."""
     cost, det = decode(inst, *sol, prm, full=True)
@@ -2372,25 +2341,25 @@ Die folgenden Werte stammen aus den im Repository abgelegten Ergebnissen (Standa
 \subsubsection*{Schichtplan (Schritt 1)}
 \begin{center}\small\begin{tabular}{lccccccc}\toprule
 Pflegekraft & Mo & Di & Mi & Do & Fr & Sa & So \\\midrule
-1 & A & M & A & A & -- & -- & M \\
-2 & M & A & M & M & A & -- & -- \\
-3 & A & A & -- & M & M & A & -- \\
-4 & M & M & A & A & M & -- & -- \\
-5 & M & -- & M & M & M & -- & A \\
-6 & -- & M & M & A & A & -- & M \\
-7 & M & M & A & -- & M & -- & A \\
-8 & -- & M & M & M & M & A & -- \\
-9 & A & M & A & M & -- & M & -- \\
-10 & M & M & M & -- & M & M & -- \\
+1 & M & A & M & A & A & -- & -- \\
+2 & M & A & M & A & M & -- & -- \\
+3 & -- & M & A & M & A & M & -- \\
+4 & A & -- & A & M & M & A & -- \\
+5 & -- & M & A & M & M & -- & A \\
+6 & M & M & M & M & -- & M & -- \\
+7 & A & A & M & -- & M & A & -- \\
+8 & A & M & A & -- & A & -- & M \\
+9 & M & M & M & A & -- & -- & A \\
+10 & M & M & -- & M & M & -- & M \\
 \bottomrule\end{tabular}\end{center}
-Unterdeckung $U = 10$ Slots, Status Optimal, gewählte Iteration 2.
+Unterdeckung $U = 8$ Slots, Status Optimal, gewählte Iteration 1.
 \subsubsection*{Personalbedarf $r_{d,t}$ (Slot $t$ beginnt um $08{:}00 + 30t$ min)}
 \begin{center}\scriptsize\setlength{\tabcolsep}{2.6pt}\begin{tabular}{lrrrrrrrrrrrrrrrrrrrrrrrr}\toprule
 $t$ & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 & 11 & 12 & 13 & 14 & 15 & 16 & 17 & 18 & 19 & 20 & 21 & 22 & 23 \\\midrule
 Mo & 3 & 3 & 4 & 5 & 4 & 3 & 4 & 4 & 7 & 7 & 10 & 8 & 5 & 3 & 3 & 2 & 2 & 1 & 1 & 1 & 1 & 1 & 2 & 2 \\
 Di & 3 & 3 & 4 & 6 & 4 & 4 & 4 & 3 & 5 & 7 & 10 & 9 & 6 & 2 & 2 & 2 & 1 & 0 & 0 & 1 & 1 & 1 & 2 & 1 \\
 Mi & 3 & 3 & 4 & 5 & 4 & 3 & 4 & 4 & 6 & 7 & 10 & 9 & 6 & 1 & 3 & 3 & 2 & 1 & 1 & 1 & 1 & 1 & 2 & 1 \\
-Do & 2 & 3 & 4 & 5 & 5 & 4 & 4 & 3 & 5 & 7 & 11 & 9 & 7 & 3 & 2 & 2 & 3 & 1 & 1 & 1 & 1 & 1 & 2 & 1 \\
+Do & 2 & 3 & 4 & 5 & 5 & 4 & 4 & 3 & 4 & 6 & 10 & 8 & 6 & 3 & 2 & 2 & 3 & 1 & 1 & 1 & 1 & 1 & 2 & 1 \\
 Fr & 2 & 4 & 5 & 4 & 4 & 2 & 3 & 4 & 5 & 6 & 8 & 9 & 6 & 4 & 3 & 3 & 2 & 1 & 1 & 2 & 2 & 1 & 2 & 2 \\
 Sa & 1 & 2 & 1 & 2 & 1 & 1 & 2 & 2 & 2 & 2 & 2 & 1 & 0 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 2 & 2 \\
 So & 2 & 3 & 2 & 2 & 1 & 1 & 2 & 2 & 2 & 2 & 1 & 0 & 0 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 1 & 2 & 2 \\
@@ -2398,20 +2367,19 @@ So & 2 & 3 & 2 & 2 & 1 & 1 & 2 & 2 & 2 & 2 & 1 & 0 & 0 & 1 & 1 & 1 & 1 & 1 & 1 &
 \subsubsection*{Verlauf der Rückkopplung}
 \begin{center}\small\begin{tabular}{rrrrr}\toprule
 Iteration & $U$ & $U^{\mathrm{orig}}$ & kritische Slots & $\sum_d f_d$ \\\midrule
-1 & 8 & 8 & 5 & 1433{,}9 \\
-2 & 10 & 8 & 0 & 1426{,}8 \\
+1 & 8 & 8 & 0 & 1453{,}8 \\
 \bottomrule\end{tabular}\end{center}
 \subsubsection*{Wochen-KPIs (Schritt 2)}
 \begin{center}\small\begin{tabular}{lr}\toprule Kennzahl & Wert \\\midrule
-Reisezeit gesamt & 3564 min \\
-Summe Verspätung & 38 min \\
-Maximale Verspätung & 7 min \\
-Überstunden gesamt & 8 min \\
-Wartezeit gesamt & 2658 min \\
+Reisezeit gesamt & 3520 min \\
+Summe Verspätung & 20 min \\
+Maximale Verspätung & 6 min \\
+Überstunden gesamt & 12 min \\
+Wartezeit gesamt & 2598 min \\
 Gehzeit über Limit & 0 min \\
 Kritische Jobs & 0 \\
-Pflegekräfte je Person (Mittel / Max.) & 4{,}20 / 9 \\
-Kernteam-Anteil & 76{,}3\,\% \\
+Pflegekräfte je Person (Mittel / Max.) & 4{,}49 / 9 \\
+Kernteam-Anteil & 70{,}0\,\% \\
 \bottomrule\end{tabular}\end{center}
 
 \clearpage
@@ -2446,7 +2414,7 @@ A15 & Eignung: $e_k \le b_j - p_j$ und $a_j + p_j \le l_k$. \\
 A16 & Verspätung weich, früher Beginn verboten; $w_1=\dots=w_4=\frac14$. \\
 A17 & Deterministische Daten. \\
 A18 & Bedarf $r_{d,t} = \lceil \text{Last}/30\rceil$ (ohne Puffer). \\
-A19 & SA-Parameter nach Ceschia et al., skaliert; nominal $I=10^6$. \\
+A19 & SA-Parameter nach Ceschia et al., unverändert; nominal $I=10^6$. \\
 A20 & Neue Nachbarschaft ChangeMode. \\
 \bottomrule
 \end{longtable}
@@ -2462,9 +2430,9 @@ I3  & Standard $I=100\,000$ und 3 Läufe (Testläufe). \\
 I4  & Autoanteil in Schritt 0 aus Durchschnittsbesetzung $10\cdot5/7$. \\
 I5  & Ein Job je (Person, Wochentag, Tageszeit); Gebiet \glqq 0\grqq{} entfällt. \\
 I6  & Unzulässige Züge bis zu 20-mal neu ziehen. \\
-I7  & Temperaturskalierung mit $\tau^{\mathrm{avg}}/18$. \\
+I7  & Originaltemperaturen $T_0=6{,}11$, $T_f=0{,}13$ ohne Umrechnung (Reisezeiten in gleicher Größenordnung). \\
 I8  & Zeitfenster umfasst den ganzen Besuch (Perzentile, Viertelstunden). \\
-I9  & Temperatur zusätzlich mit $w_1/(1/3)$ skaliert. \\
+I9  & Kalibrierungstest: 0{,}75- bis 1{,}5-fache Originaltemperatur gleich gut (Original: Wochenkosten Mo--Fr 1.155), deutlich kälter/heißer 3--5\,\% schlechter. \\
 I10 & Car-Sharing: Absetzen zu Schichtbeginn, Abholen zum Schichtende. \\
 I11 & Maximale Gehzeit 20 min pro Strecke (weich, $w_{\mathrm{walk}}=10$). \\
 I12 & Wartezeit innerhalb der Tour (weich, $w_{\mathrm{wait}}=\frac18$). \\

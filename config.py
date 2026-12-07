@@ -65,7 +65,7 @@ class SAParams:
     w2: float = 1 / 4              # total tardiness
     w3: float = 1 / 4              # max. tardiness
     w4: float = 1 / 4              # overtime (to be calibrated)
-    T0: float = 6.11
+    T0: float = 6.11               # start and end temperature, unchanged from Ceschia et al. // A19, I7
     Tf: float = 0.13
     alpha: float = 0.9863
     rho: float = 0.063
@@ -89,8 +89,6 @@ class SAParams:
     cont_pool: int = 3             # core team size per patient                       // I13
     cont_t0: float = 0.3           # pass 2 starts from the pass-1 solution at cont_t0 * T0 // I13
     I: int = 100_000               # A19 states 10^6; default is smaller here for quick test runs (I3)
-    ref_travel: float = 18.0       # mean pairwise travel time of the Kummer instances, for scaling T // A19
-    ref_w1: float = 1 / 3          # travel weight T0/Tf were tuned for (Ceschia); T is scaled by w1/ref_w1 // I9
 
 
 @dataclass

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from config import SAParams
-from step0_data import Job, mean_pair_travel
+from step0_data import Job
 
 CAR, WALK = 0, 1
 
@@ -33,7 +33,6 @@ class DayInstance:
     V: int
     elig: list[list[int]] = field(default_factory=list)
     critical: list[bool] = field(default_factory=list)
-    tau_avg: float = 0.0        # mean travel time over all pairs, used to scale the temperature (A19)
     drive: list = field(default_factory=list)   # pure driving time without parking (I10)
     pref: list = field(default_factory=list)    # I13: per job the local caregivers of the patient's core team
 
@@ -50,8 +49,6 @@ class DayInstance:
                 el = list(range(m))
             inst.elig.append(el)
             inst.critical.append(crit)
-        share = min(1.0, V / m) if m else 0.0
-        inst.tau_avg = mean_pair_travel([j.loc for j in jobs], tau_car, tau_walk, share)
         return inst
 
     def set_pools(self, pools: dict):
@@ -339,11 +336,7 @@ def simulated_annealing(inst: DayInstance, prm: SAParams, seed: int = 1,
         return Result(0.0, [], [], [WALK] * m, [[] for _ in range(m)], {"cost": 0, "n_jobs": 0}, {}, [0.0] * m)
     if not inst.e:
         raise ValueError(f"day {inst.day}: jobs exist, but no caregiver is scheduled")
-    # A19: rescale T0, Tf like Ceschia et al. (Sec. 6.2): ratio of the mean pairwise travel time to that of
-    # the Kummer training instances (ref_travel ~ 18 min)
-    phi = inst.tau_avg / prm.ref_travel if inst.tau_avg > 0 else 1.0
-    phi *= prm.w1 / prm.ref_w1          # costs scale with w1, so T must scale too (I9)
-    T0, Tf = max(phi * prm.T0 * t0_scale, phi * prm.Tf * 1.01), phi * prm.Tf
+    T0, Tf = prm.T0 * t0_scale, prm.Tf                  # original temperatures of Ceschia et al. (A19, I7)
     I = prm.I
     levels = math.log(Tf / T0) / math.log(prm.alpha)
     Ns = I / levels

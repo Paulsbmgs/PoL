@@ -4,11 +4,12 @@ Usage (after python main.py):
     python calendar_view.py                  # writes results/calendar.html and opens it
     python calendar_view.py --dir results --no-open
 
-Content: a calendar like Google Calendar with one column per weekday and one row per hour
-(08:00 to 20:00). A drop-down selects the caregiver; the page then shows her shifts, her visits
-(patient, area, time, double visit with whom), the travel between visits (car or on foot,
-lift from a colleague) and a short weekly summary. Clicking a visit opens its details.
-On a phone the week is shown as a list per day. The page can be printed.
+Content: a week grid with one column per weekday and one row per hour (08:00 to 20:00). A drop-down
+selects the caregiver; the page then shows the shifts, the visits (patient, area, time, double visit
+with whom), the travel between visits (car or on foot, lift from a colleague) and a short weekly
+summary. Clicking a visit opens its details. On a phone the week is shown as a list per day.
+Layout: minimal and print-friendly (A4 landscape), greys with Técnico blue only as highlight,
+one font size, square boxes and 1px lines.
 """
 from __future__ import annotations
 
@@ -104,91 +105,106 @@ TEMPLATE = r"""<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weekly Agenda</title>
 <style>
-  :root { --txt:#333A40; --muted:#6B747B; --line:#E3EAEE; --blue:#009CDF; --dblue:#006B9A;
-          --lblue:#EAF6FC; --red:#D94F36; --lred:#FDEDE9; --green:#3A8F6B; --lgreen:#E7F4EE;
-          --shift:#F4F8FA; --bg:#FFFFFF; --h:56px; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--txt); background:var(--bg); }
-  header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line);
-           padding:12px 16px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
-  h1 { font-size:18px; margin:0 12px 0 0; }
-  select, button { font:inherit; padding:6px 10px; border:1px solid #C9D3DA; border-radius:8px; background:#fff; color:var(--txt); }
-  button { cursor:pointer; }
-  .summary { display:flex; flex-wrap:wrap; gap:8px; padding:12px 16px 0; }
-  .card { background:var(--lblue); border-radius:10px; padding:8px 12px; min-width:110px; }
-  .card b { display:block; font-size:18px; color:var(--dblue); }
-  .card span { font-size:12px; color:var(--muted); }
-  .legend { display:flex; flex-wrap:wrap; gap:14px; padding:10px 16px; font-size:12px; color:var(--muted); }
-  .legend i { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:5px; vertical-align:-2px; }
+  /* minimal, print-friendly layout: greys, black text, one font size, square boxes, 1px lines;
+     Técnico blue only as highlight (visit marker, late visits, toolbar line) */
+  :root { --blue:#009DE0;      /* Técnico blue, highlights only */
+          --frame:#404040;     /* visit frames */
+          --dark:#808080;      /* outer frames, header lines */
+          --line:#D0D0D0;      /* grid and table lines */
+          --travel:#E3E3E3;    /* travel */
+          --head:#EFEFEF;      /* table and day headers */
+          --shade:#F7F7F7;     /* shift band, toolbar */
+          --muted:#5F5F5F;     /* secondary text */
+          --h:72px; }
+  * { box-sizing:border-box; border-radius:0; }
+  body { margin:0; font:12px/1.35 Arial, Helvetica, sans-serif; color:#000; background:#fff;
+         -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  b, th { font-weight:bold; }
+  .toolbar { position:sticky; top:0; z-index:5; display:flex; flex-wrap:wrap; gap:12px; align-items:center;
+             padding:6px 12px; background:var(--shade); border-bottom:2px solid var(--blue); }
+  h1 { font-size:14px; margin:0 12px 0 0; }
+  select, button { font:inherit; padding:2px 8px; border:1px solid var(--dark); background:#fff; color:#000; }
+  button { background:var(--head); cursor:pointer; }
+  section { margin:12px; }
+  h2 { font-size:12px; margin:0 0 4px; padding-bottom:2px; border-bottom:1px solid var(--dark); }
+  table { border-collapse:collapse; }
+  th, td { border:1px solid var(--line); padding:2px 6px; text-align:left; vertical-align:top; }
+  th { background:var(--head); }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .legend { display:flex; flex-wrap:wrap; gap:16px; color:var(--muted); }
+  .legend i { display:inline-block; width:12px; height:10px; margin-right:4px; vertical-align:-1px; border:1px solid var(--dark); }
   /* week grid */
-  .week { display:grid; grid-template-columns:56px repeat(7, minmax(110px, 1fr)); margin:0 16px 24px; border-top:1px solid var(--line); }
-  .dayhead { position:sticky; top:62px; z-index:3; background:var(--bg); text-align:center; padding:8px 4px; border-bottom:1px solid var(--line); }
-  .dayhead b { display:block; font-size:15px; }
-  .dayhead span { font-size:12px; color:var(--muted); }
-  .dayhead.off b, .dayhead.off span { color:#A9B3BA; }
-  .hours { position:relative; }
-  .hour { height:var(--h); font-size:11px; color:var(--muted); text-align:right; padding-right:6px; transform:translateY(-7px); }
-  .col { position:relative; border-left:1px solid var(--line); background:
-         repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--h) - 1px), var(--line) calc(var(--h) - 1px), var(--line) var(--h)); }
-  .col.off { background-color:#FAFBFC; }
-  .band { position:absolute; left:0; right:0; background:var(--shift); }
-  .ev { position:absolute; left:4px; right:4px; border-radius:6px; overflow:hidden; cursor:pointer; padding:2px 6px; font-size:12px; line-height:1.25; }
-  .ev.visit { background:var(--blue); color:#fff; border-left:4px solid var(--dblue); z-index:2; }
-  .ev.visit.walk { background:#F08A4B; border-left-color:#C8622A; }
-  .ev.visit.double { box-shadow: inset 0 0 0 2px var(--red); }
-  .ev .badge { position:absolute; right:3px; top:2px; background:var(--red); color:#fff; border-radius:8px; padding:0 5px; font-size:10px; font-weight:600; }
-  .ev.travel { left:22px; right:22px; background:repeating-linear-gradient(45deg,#D5DDE2 0 4px,#E9EEF1 4px 8px); color:var(--muted); font-size:10px; padding:0 4px; cursor:default; }
-  .ev.wait { left:36px; right:36px; border-left:1px dashed #C9D3DA; background:transparent; cursor:default; border-radius:0; }
-  .ev small { opacity:.9; }
-  .offlabel { position:absolute; top:40%; width:100%; text-align:center; color:#A9B3BA; font-size:13px; }
+  .week { display:grid; grid-template-columns:48px repeat(7, minmax(100px, 1fr)); border:1px solid var(--dark); }
+  .dayhead { background:var(--head); padding:3px 4px; border-left:1px solid var(--line); border-bottom:1px solid var(--dark); }
+  .dayhead span { display:block; color:var(--muted); }
+  .corner { background:var(--head); border-bottom:1px solid var(--dark); }
+  .hour { height:var(--h); padding:0 4px; text-align:right; color:var(--muted); border-top:1px solid var(--line); }
+  .hour:first-child { border-top:0; }
+  .col { position:relative; height:calc(12 * var(--h)); border-left:1px solid var(--line);
+         background:repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--h) - 1px), var(--line) calc(var(--h) - 1px), var(--line) var(--h)); }
+  .band { position:absolute; left:0; right:0; background:var(--shade); }
+  .ev { position:absolute; left:3px; right:3px; overflow:hidden; padding:0 3px; }
+  .ev.visit { z-index:2; min-height:14px; background:#fff; border:1px solid var(--frame); border-left:3px solid var(--blue); cursor:pointer; }
+  .ev.visit.double { border-width:2px 2px 2px 3px; }
+  .ev.travel { left:16px; right:16px; background:var(--travel); color:var(--muted); white-space:nowrap; }
+  .ev.wait { left:28px; right:auto; width:0; border-left:1px dotted var(--dark); }
+  .late { font-weight:bold; color:var(--blue); }
+  .offlabel { position:absolute; top:45%; width:100%; text-align:center; color:var(--muted); }
   /* list view (phone) */
-  .list { display:none; padding:0 16px 24px; }
-  .lday { border-top:1px solid var(--line); padding:10px 0; }
-  .lday h3 { margin:0 0 6px; font-size:15px; }
-  .lday h3 span { font-weight:400; color:var(--muted); font-size:12px; }
-  .litem { display:flex; gap:10px; padding:6px 0; }
-  .litem .t { width:92px; flex:none; font-variant-numeric:tabular-nums; color:var(--muted); }
-  .litem.travel { color:var(--muted); font-size:12px; padding:2px 0 2px 102px; }
-  .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:10px; margin-left:4px; }
-  .tag.double { background:var(--lred); color:var(--red); }
-  .tag.late { background:var(--red); color:#fff; }
+  .list { display:none; }
+  .list table { width:100%; margin-bottom:8px; }
+  .list td.t { width:90px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .list tr.travel td, .list td.tr, .list tr.sub td { color:var(--muted); }
+  .list td.tr { white-space:nowrap; }
   /* details */
-  #det { position:fixed; right:16px; bottom:16px; width:300px; max-width:calc(100% - 32px); background:#fff; border:1px solid #C9D3DA;
-         border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.15); padding:14px 16px; display:none; z-index:10; }
-  #det h2 { margin:0 0 8px; font-size:16px; color:var(--dblue); }
-  #det table { border-collapse:collapse; width:100%; font-size:13px; }
-  #det td { padding:3px 0; vertical-align:top; } #det td:first-child { color:var(--muted); width:42%; }
-  #det .links { display:flex; gap:8px; margin-top:10px; }
-  #det .links a { flex:1; text-align:center; padding:7px 8px; border-radius:8px; background:var(--dblue); color:#fff; text-decoration:none; font-size:13px; }
-  #det .links a + a { background:var(--blue); }
-  #det .x { position:absolute; right:10px; top:6px; border:0; font-size:18px; background:none; }
-  @media (max-width: 760px) { .week { display:none; } .list { display:block; } .dayhead { top:0; } }
-  @media print { header button, #det { display:none; } header { position:static; } .dayhead { position:static; }
-                 .week { grid-template-columns:44px repeat(7,1fr); } .ev { font-size:10px; } }
+  #det { position:fixed; right:12px; bottom:12px; width:320px; max-width:calc(100% - 24px); z-index:10; display:none;
+         background:#fff; border:1px solid var(--dark); }
+  #det .dhead { display:flex; justify-content:space-between; align-items:center; padding:3px 6px; background:var(--head); border-bottom:1px solid var(--dark); }
+  #det .dhead button { padding:0 6px; }
+  #det table { width:100%; }
+  #det th, #det td { border-left:0; border-right:0; }
+  #det th { width:40%; background:#fff; }
+  #det .links { display:flex; gap:6px; padding:6px; }
+  #det .links a { flex:1; text-align:center; padding:2px 6px; border:1px solid var(--dark); background:var(--head); color:#000; text-decoration:none; }
+  @media (max-width: 760px) { .week { display:none; } .list { display:block; } }
+  @media print {
+    @page { size:A4 landscape; margin:10mm; }
+    :root { --h:11mm; }
+    body { font-size:9pt; }
+    .toolbar { position:static; background:#fff; padding:0 0 4px; margin-bottom:6px; }
+    .toolbar label, .toolbar button, #det { display:none; }
+    section { margin:0 0 6px; }
+    .week { display:grid !important; break-inside:avoid; }
+    /* page 2: all visits as tables, three columns (short visits overlap in the time grid) */
+    .list { display:block !important; columns:3; column-gap:6mm; break-before:page; }
+    .list h2 { column-span:all; }
+    .list table { break-inside:avoid; margin-bottom:3mm; }
+    .list th, .list td { padding:0 4px; line-height:1.2; }
+  }
 </style></head><body>
-<header>
-  <h1>Weekly agenda</h1>
+<div class="toolbar">
+  <h1 id="title">Weekly agenda</h1>
   <label>Caregiver <select id="cg"></select></label>
   <button onclick="window.print()">Print</button>
-</header>
-<div class="summary" id="sum"></div>
-<div class="legend">
-  <span><i style="background:var(--blue)"></i>visit, by car</span>
-  <span><i style="background:#F08A4B"></i>visit, on foot</span>
-  <span><i style="box-shadow:inset 0 0 0 2px var(--red);background:#fff"></i>double visit (two caregivers)</span>
-  <span><i style="background:repeating-linear-gradient(45deg,#D5DDE2 0 3px,#E9EEF1 3px 6px)"></i>travel</span>
-  <span><i style="background:var(--shift);border:1px solid var(--line)"></i>shift</span>
-  <span><i style="background:var(--red)"></i>late (minutes after the window)</span>
 </div>
-<div class="week" id="week"></div>
-<div class="list" id="list"></div>
-<div id="det"><button class="x" onclick="hideDet()">&times;</button><div id="detbody"></div></div>
+<section><h2>Summary</h2><table id="sum"></table></section>
+<section class="legend">
+  <span><i style="background:#fff;border:1px solid var(--frame);border-left:3px solid var(--blue)"></i>visit</span>
+  <span><i style="background:#fff;border:2px solid var(--frame);border-left:3px solid var(--blue)"></i>double visit (2×, two caregivers)</span>
+  <span><i style="background:var(--travel)"></i>travel</span>
+  <span><i style="background:var(--shade)"></i>shift</span>
+  <span><span class="late">+n min late</span> = minutes after the agreed window</span>
+</section>
+<section><div class="week" id="week"></div><div class="list" id="list"></div></section>
+<div id="det"><div class="dhead"><b id="dettitle"></b><button onclick="hideDet()">Close</button></div><div id="detbody"></div></div>
 <script>
 const DATA = __DATA__;
-const T0 = 480, T1 = 1200, H = 56, PX = H / 60;          // 08:00 to 20:00, pixels per minute
+const T0 = 480, T1 = 1200, SPAN = T1 - T0;                 // 08:00 to 20:00 in minutes
+const pct = m => (100 * m / SPAN).toFixed(3) + "%";         // positions in % so that print can change the height
 const DAYNAME = {Mon:"Monday",Tue:"Tuesday",Wed:"Wednesday",Thu:"Thursday",Fri:"Friday",Sat:"Saturday",Sun:"Sunday"};
 const SHIFTNAME = {M:"Morning 08:00–16:00", A:"Afternoon 12:00–20:00", off:"Day off"};
 const hm = m => String(Math.floor(m/60)).padStart(2,"0") + ":" + String(Math.round(m%60)).padStart(2,"0");
+const lateTxt = it => it.late > 0 ? ` <span class="late">+${Math.round(it.late)} min late</span>` : "";
 const sel = document.getElementById("cg");
 
 DATA.caregivers.forEach(c => sel.add(new Option("Caregiver " + c.id, c.id)));
@@ -197,6 +213,8 @@ sel.onchange = () => { try { localStorage.setItem("agenda_cg", sel.value); } cat
 
 function render() {
   const c = DATA.caregivers.find(x => String(x.id) === sel.value);
+  document.getElementById("title").textContent = "Weekly agenda – Caregiver " + c.id;
+  document.title = "Weekly agenda – Caregiver " + c.id;
   renderSummary(c); renderWeek(c); renderList(c); hideDet();
 }
 
@@ -210,59 +228,65 @@ function renderSummary(c) {
       if (it.type === "travel") travel += it.e - it.s;
     }
   }
+  const cols = [["Shifts", shifts], ["Visits", visits], ["With patients", (work/60).toFixed(1) + " h"],
+                ["Travelling", (travel/60).toFixed(1) + " h"], ["Days with a car", car]];
   document.getElementById("sum").innerHTML =
-    card(shifts, "shifts this week") + card(visits, "visits") + card((work/60).toFixed(1) + " h", "with patients") +
-    card((travel/60).toFixed(1) + " h", "travelling") + card(car, "days with a car");
+    "<tr>" + cols.map(x => `<th>${x[0]}</th>`).join("") + "</tr><tr>" + cols.map(x => `<td class="num">${x[1]}</td>`).join("") + "</tr>";
 }
-const card = (v, t) => `<div class="card"><b>${v}</b><span>${t}</span></div>`;
+
+function howTxt(w) { return w.mode === "car" ? "car" : (w.ride ? "lift from caregiver " + w.ride : "on foot"); }
 
 function renderWeek(c) {
-  let h = '<div></div>';
+  let h = '<div class="corner"></div>';
   for (const d of DATA.days) {
     const w = c.week[d];
-    const how = w.shift === "off" ? "" : (w.mode === "car" ? " · car" : (w.ride ? " · lift from " + w.ride : " · on foot"));
-    h += `<div class="dayhead ${w.shift === "off" ? "off" : ""}"><b>${DAYNAME[d]}</b><span>${SHIFTNAME[w.shift]}${how}</span></div>`;
+    h += `<div class="dayhead"><b>${DAYNAME[d]}</b><span>${SHIFTNAME[w.shift]}${w.shift === "off" ? "" : " · " + howTxt(w)}</span></div>`;
   }
-  h += '<div class="hours">';
+  h += "<div>";
   for (let t = T0; t < T1; t += 60) h += `<div class="hour">${hm(t)}</div>`;
-  h += '</div>';
+  h += "</div>";
   for (const d of DATA.days) {
     const w = c.week[d];
-    h += `<div class="col ${w.shift === "off" ? "off" : ""}" style="height:${(T1-T0)*PX}px">`;
+    h += '<div class="col">';
     if (w.shift === "off") { h += '<div class="offlabel">day off</div></div>'; continue; }
-    h += `<div class="band" style="top:${(w.e-T0)*PX}px;height:${(w.l-w.e)*PX}px"></div>`;
+    h += `<div class="band" style="top:${pct(w.e - T0)};height:${pct(w.l - w.e)}"></div>`;
     w.items.forEach((it, i) => {
-      const top = (Math.max(it.s, T0) - T0) * PX, ht = Math.max(it.type === "visit" ? 16 : 3, (Math.min(it.e, T1) - Math.max(it.s, T0)) * PX - 1);
+      const s = Math.max(it.s, T0), e = Math.min(it.e, T1), pos = `top:${pct(s - T0)};height:${pct(e - s)}`;
       if (it.type === "travel") {
-        h += `<div class="ev travel" style="top:${top}px;height:${ht}px" title="${it.how}, ${it.e-it.s} min">${ht > 11 ? it.how + " " + (it.e-it.s) + "′" : ""}</div>`;
+        h += `<div class="ev travel" style="${pos}" title="${it.how}, ${it.e - it.s} min">${it.e - it.s >= 12 ? it.how + ", " + (it.e - it.s) + " min" : ""}</div>`;
       } else if (it.type === "wait") {
-        if (it.e - it.s >= 15) h += `<div class="ev wait" style="top:${top}px;height:${ht}px" title="waiting ${it.e-it.s} min"></div>`;
+        if (it.e - it.s >= 15) h += `<div class="ev wait" style="${pos}" title="waiting ${it.e - it.s} min"></div>`;
       } else {
-        const cls = ["ev","visit", w.mode === "car" ? "" : "walk", it.q > 1 ? "double" : "", it.late > 0 ? "late" : ""].join(" ");
-        const line2 = ht > 28 ? `<br><small>${it.area}${it.q > 1 ? " · with " + it.with.join(", ") : ""}</small>` : "";
-        h += `<div class="${cls}" style="top:${top}px;height:${ht}px" onclick="showDet('${d}',${i})">` +
-             `<b>${hm(it.s)}</b> Patient ${it.patient}${line2}${it.late > 0 ? `<span class="badge">${Math.round(it.late)}′ late</span>` : ""}</div>`;
+        const extra = it.e - it.s >= 30 ? `<br>${it.area}${it.q > 1 ? " · with " + it.with.join(", ") : ""}` : "";
+        h += `<div class="ev visit${it.q > 1 ? " double" : ""}" style="${pos}" onclick="showDet('${d}',${i})">` +
+             `<b>${hm(it.s)}</b> Patient ${it.patient}${it.q > 1 ? " (2×)" : ""}${lateTxt(it)}${extra}</div>`;
       }
     });
-    h += '</div>';
+    h += "</div>";
   }
   document.getElementById("week").innerHTML = h;
 }
 
 function renderList(c) {
-  let h = "";
+  let h = `<h2>Visits per day – Caregiver ${c.id}</h2>`;
   for (const d of DATA.days) {
     const w = c.week[d];
-    if (w.shift === "off") { h += `<div class="lday"><h3>${DAYNAME[d]} <span>day off</span></h3></div>`; continue; }
-    const how = w.mode === "car" ? "car" : (w.ride ? "lift from caregiver " + w.ride : "on foot");
-    h += `<div class="lday"><h3>${DAYNAME[d]} <span>${SHIFTNAME[w.shift]} · ${how}</span></h3>`;
-    w.items.forEach((it, i) => {
-      if (it.type === "travel") h += `<div class="litem travel">${it.how}, ${it.e-it.s} min${it.home ? " (back to APOIO)" : ""}</div>`;
-      if (it.type === "visit") h += `<div class="litem" onclick="showDet('${d}',${i})"><div class="t">${hm(it.s)}–${hm(it.e)}</div>` +
-        `<div><b>Patient ${it.patient}</b> · ${it.area} <a href="https://www.google.com/maps/search/?api=1&query=${it.lat},${it.lon}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:var(--blue);font-size:12px">map</a>${it.q > 1 ? `<span class="tag double">with ${it.with.join(", ")}</span>` : ""}` +
-        `${it.late > 0 ? `<span class="tag late">${Math.round(it.late)} min late</span>` : ""}</div></div>`;
-    });
-    h += "</div>";
+    h += `<table><tr><th colspan="3">${DAYNAME[d]} · ${SHIFTNAME[w.shift]}${w.shift === "off" ? "" : " · " + howTxt(w)}</th></tr>`;
+    if (w.shift !== "off") {
+      h += '<tr class="sub"><td>Time</td><td>Visit</td><td>Travel before</td></tr>';
+      let travel = "";                                   // travel leg leading to the next visit
+      w.items.forEach((it, i) => {
+        if (it.type === "travel" && it.home) h += `<tr class="travel"><td></td><td>back to APOIO</td><td>${it.how}, ${it.e - it.s} min</td></tr>`;
+        else if (it.type === "travel") travel = `${it.how}, ${it.e - it.s} min`;
+        if (it.type === "visit") {
+          h += `<tr onclick="showDet('${d}',${i})"><td class="t">${hm(it.s)}–${hm(it.e)}</td>` +
+               `<td><b>Patient ${it.patient}</b> · ${it.area}${it.q > 1 ? " · with " + it.with.join(", ") : ""}${lateTxt(it)}</td>` +
+               `<td class="tr">${travel}</td></tr>`;
+          travel = "";
+        }
+      });
+    }
+    h += "</table>";
   }
   document.getElementById("list").innerHTML = h;
 }
@@ -274,13 +298,13 @@ function showDet(d, i) {
     ["Agreed window", it.window], ["Area", it.area], ["Period", it.slot],
     ["Caregivers", it.q > 1 ? "two, together with caregiver " + it.with.join(", ") : "one"],
     ["Visit of the day", "no. " + it.pos],
-    ["Address", `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}<br><small style="color:var(--muted)">synthetic location</small>`],
+    ["Address", `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)} (synthetic location)`],
   ];
   if (it.late > 0) rows.push(["Late", Math.round(it.late) + " min after the window"]);
   const maps = `https://www.google.com/maps/search/?api=1&query=${it.lat},${it.lon}`;
   const nav = `https://www.google.com/maps/dir/?api=1&destination=${it.lat},${it.lon}&travelmode=${c.week[d].mode === "car" ? "driving" : "walking"}`;
-  document.getElementById("detbody").innerHTML = `<h2>Patient ${it.patient}</h2><table>` +
-    rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("") + "</table>" +
+  document.getElementById("dettitle").textContent = "Patient " + it.patient;
+  document.getElementById("detbody").innerHTML = "<table>" + rows.map(r => `<tr><th>${r[0]}</th><td>${r[1]}</td></tr>`).join("") + "</table>" +
     `<div class="links"><a href="${maps}" target="_blank" rel="noopener">Show on map</a>` +
     `<a href="${nav}" target="_blank" rel="noopener">Directions</a></div>`;
   document.getElementById("det").style.display = "block";

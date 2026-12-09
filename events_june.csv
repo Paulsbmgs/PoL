@@ -1,0 +1,23 @@
+# Disruptions for main_june.py: one row per event. Lines starting with # are ignored.
+#
+# date    day of the event, YYYY-MM-DD (June 2026)
+# type    absence      caregiver cannot work that day
+#         appointment  patient has a medical appointment; a caregiver with a car takes him there and back
+#                      (from 30 min before to 90 min after the appointment time, a 2-hour job)
+#         cancel       patient cancels all visits of that day
+#         condition    patient needs two caregivers from this day on (until the end of the month)
+#         breakdown    one vehicle is in the garage that day
+# target  absence: caregiver number 1-10 | appointment, cancel, condition: patient number | breakdown: empty
+# time    appointment: time of the appointment, HH:MM in quarter hours, between 08:30 and 18:30
+#
+# Every event lasts one day (except condition). Several days or vehicles = one row per day or vehicle.
+#
+date,type,target,time
+2026-06-09,absence,3,
+2026-06-10,appointment,1368,10:00
+2026-06-15,cancel,690,
+2026-06-17,condition,1295,
+2026-06-22,absence,6,
+2026-06-23,absence,6,
+2026-06-25,breakdown,,
+2026-06-26,breakdown,,

@@ -52,9 +52,6 @@ class ShiftParams:
     c_o: float = 1.0                                       # cost of overstaffing per slot
     weekend_max: int | None = 1                            # (N4), None disables it
     time_limit: int = 60                                   # seconds
-    solver: str = "auto"                                   # "gurobi" | "cbc" | "auto" (Gurobi, otherwise CBC)
-    # avail[k][d] = 0 for vacation or requested day off; None = all available
-    avail: list | None = None
 
 
 @dataclass

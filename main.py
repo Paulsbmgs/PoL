@@ -2,11 +2,11 @@
 
 Usage (in the folder "PoL Code Test"):
     python main.py                       # default: I = 100,000, 3 SA runs per day, max. 5 iterations
-    python main.py --iters 1000000 --runs 10 --max-iter 5 --workers 4
+    python main.py --iters 1000000 --runs 10 --max-iter 5
     python main.py --max-iter 1          # purely sequential procedure without feedback loop
 
-Results are written to ./results/ (CSV and JSON), followed by the HTML visualization
-(routes.html, travel_matrix.html; skip with --no-viz).
+Results are written to ./results/ (CSV and JSON). The days are computed in parallel on all logical CPUs.
+HTML views afterwards with: python data_visualization.py, python calendar_view.py
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from step2_sa import CAR, DayInstance, evaluate, simulated_annealing
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_XLSX = os.path.join(HERE, "registos seniorbiz_anonimizado.xlsx")
+RESULTS = os.path.join(HERE, "results")
 
 
 def hhmm(t: float) -> str:
@@ -171,7 +172,6 @@ def write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, sele
         "understaffing_U_original": history[selected - 1]["U_original"],
         "shift_model_status": plan.status,
         "solver": plan.solver,
-        "shift_model_log": plan.log,
         "iterations": history,
         "week": {
             "travel_time": sum(k.get("travel_total", 0) for k in kpis.values()),
@@ -191,11 +191,12 @@ def write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, sele
     return summary
 
 
-def main(xlsx=DEFAULT_XLSX, prm: Params | None = None, outdir=os.path.join(HERE, "results"), viz: bool = True):
+def main(prm: Params | None = None):
     prm = prm or Params()
+    outdir = RESULTS
     t0 = time.time()
     print("Step 0: data preparation ...")
-    prep = prepare(xlsx, prm.data, prm.shift.n_nurses, prm.sa.V, prm.shift.n_max)
+    prep = prepare(DEFAULT_XLSX, prm.data, prm.shift.n_nurses, prm.sa.V, prm.shift.n_max)
     print(f"  Jobs per day: " + ", ".join(f"{DAYS[d]} {len(J)}" for d, J in prep.jobs.items()))
     print(f"  tau_bar = {prep.tau_bar:.1f} min")
 
@@ -233,31 +234,18 @@ def main(xlsx=DEFAULT_XLSX, prm: Params | None = None, outdir=os.path.join(HERE,
     print(f"\nSelected iteration {sel} (lowest total f)")
     summary = write_outputs(outdir, prep, plan, insts, results, history, prm, r_used, sel)
     print(f"Week: {summary['week']}")
-    if viz:
-        from data_visualization import render
-        for path in render(outdir):
-            print(f"written: {path}")
     print(f"Results in {outdir}  ({time.time() - t0:.0f} s)")
     return prep, plan, results, summary
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="APOIO SAD: shift and route planning")
-    ap.add_argument("--xlsx", default=DEFAULT_XLSX)
-    ap.add_argument("--out", default=os.path.join(HERE, "results"))
     ap.add_argument("--iters", type=int, help="SA iterations I per run (A19: 10^6)")
     ap.add_argument("--runs", type=int, help="SA runs per day (Ceschia: 10)")
     ap.add_argument("--max-iter", type=int, help="feedback iterations (1 = none)")
-    ap.add_argument("--workers", type=int, help="processes for parallel days (default: number of CPUs)")
-    ap.add_argument("--solver", choices=["auto", "gurobi", "cbc"], help="MILP solver for step 1")
-    ap.add_argument("--no-n4", action="store_true", help="disable the weekend constraint (N4)")
-    ap.add_argument("--no-viz", action="store_true", help="do not write routes.html / travel_matrix.html")
     a = ap.parse_args()
     P = Params()
     if a.iters: P.sa.I = a.iters
     if a.runs: P.main.runs = a.runs
     if a.max_iter: P.main.max_iter = a.max_iter
-    if a.workers: P.main.workers = a.workers
-    if a.solver: P.shift.solver = a.solver
-    if a.no_n4: P.shift.weekend_max = None
-    main(a.xlsx, P, a.out, viz=not a.no_viz)
+    main(P)

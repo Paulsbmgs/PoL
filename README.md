@@ -28,14 +28,13 @@ u[d,t] and o[d,t] are the under- and overstaffing in slot t, cov[s,t] = 1 if shi
 
 ```
 (Z1)  min  Σ_d Σ_t ( c_u · u[d,t] + c_o · o[d,t] )              c_u = 100, c_o = 1
-(N1)  Σ_s x[k,d,s] ≤ avail[k,d]                    ∀ k, d       at most one shift per day (0 = vacation / day off)
+(N1)  Σ_s x[k,d,s] ≤ 1                           ∀ k, d       at most one shift per day
 (N2)  Σ_k Σ_s cov[s,t] · x[k,d,s] + u[d,t] − o[d,t] = r[d,t]   ∀ d, t       demand coverage
 (N3)  n_min ≤ Σ_d Σ_s x[k,d,s] ≤ n_max             ∀ k          shifts per week (contract, A4)
 (N4)  Σ_{d ∈ Sat, Sun} Σ_s x[k,d,s] ≤ 1            ∀ k          at most one weekend shift (fair distribution, optional)
 ```
 
-Because u[d,t] absorbs every gap, the model is feasible whenever (N3) fits the availabilities; if not, (N4) is dropped first and
-then n_min is lowered (both are logged in `kpis.json`).
+Because u[d,t] absorbs every gap, the model is always feasible.
 
 **Step 2: route planning** (`step2_sa.py`). For each day, the caregivers scheduled in step 1 get routes: which caregiver visits
 which job, in which order, and with which transport mode. Solved with the multi-neighborhood simulated annealing (SA) of
@@ -73,7 +72,7 @@ pip install -r requirements.txt                # install the packages into .venv
 Activate the environment again in every new terminal (`source .venv/bin/activate`); the prompt then starts with `(.venv)`. In VS Code, select `.venv` once via "Python: Select Interpreter". Without the activated `.venv`, Python reports errors such as `No module named 'pulp'`.
 
 Python 3.9 or newer. Important: `pulp<3`, because PuLP 4 no longer ships the CBC solver.
-Gurobi (`gurobipy`) is optional; without it, the code uses CBC.
+Step 1 needs Gurobi (`gurobipy`).
 
 ## Usage
 
@@ -90,7 +89,7 @@ The parameters are nested, from the outside to the inside:
 
 ```
 --max-iter  feedback rounds: shift plan -> routes -> adjust demand
- └─ 7 days   (--workers = how many days are computed at the same time)
+ └─ 7 days   (computed in parallel on all logical CPUs)
      └─ --runs   independent SA runs per day, the best one is kept
          └─ --iters (I)   iterations (neighborhood moves) within one SA run
 ```
@@ -100,14 +99,11 @@ The parameters are nested, from the outside to the inside:
 | `--max-iter` | 5 | Number of feedback rounds. Each round solves the shift plan (step 1) and the routes (step 2); afterwards the demand `r[d,t]` is increased by 1 in every critical slot (step 3). The loop stops early when there are no critical slots left. The output is the iteration with the **lowest total route cost f** (sum over the 7 days), not necessarily the last one. `1` = no feedback loop. |
 | `--runs` | 3 | Number of independent SA runs per day, each with a different seed. The cheapest solution is kept. More runs increase the chance of a good solution (Ceschia et al. use 10). |
 | `--iters` (I) | 100,000 | Length of one SA run, measured in moves (MovePatient, SwapPatients, InRouteSwap, ChangeMode). More iterations = more thorough search, longer runtime (A19 suggests 10^6). |
-| `--workers` | number of logical CPUs (`os.cpu_count()`) | Number of processes. The 7 days are independent and can be computed in parallel. Only affects the runtime, not the result; more than 7 brings no benefit. |
 
 Worst-case effort: `max-iter × 7 days × runs × I` SA moves, with the defaults 5 × 7 × 3 × 100,000 ≈ 10.5 million.
 `I` and `runs` improve the routes for a given shift plan, `max-iter` improves the interplay between shift plan and routes.
 
-Further options: `--solver auto|gurobi|cbc` (MILP solver for step 1), `--no-n4` (disable the weekend constraint N4), `--no-viz` (skip the HTML visualization), `--xlsx` (input file), `--out` (output folder, default `results/`).
-
-**Reproducibility:** all random decisions use fixed seeds. The random addresses use `seed = 42` (`config.py`), each SA run uses the seed `1000 × feedback round + run` (1001, 1002, 1003, 2001, …). With the same input, parameters and solver, every call of `main.py` therefore returns exactly the same solution, independent of `--workers`.
+**Reproducibility:** all random decisions use fixed seeds. The random addresses use `seed = 42` (`config.py`), each SA run uses the seed `1000 × feedback round + run` (1001, 1002, 1003, 2001, …). With the same input, parameters and solver, every call of `main.py` therefore returns exactly the same solution, independent of the number of CPUs.
 
 ## Output in `results/`
 
@@ -162,7 +158,7 @@ The following assumptions were added during implementation (marked `// I..` in t
 | I9 | **Calibration test of the temperature:** with a fixed shift plan, T0 and Tf were multiplied by a common factor between 0.04 and 8 relative to the original values (Mon to Fri, I = 10^5, 5 to 15 seeds per value). | The objective is flat for temperatures between about 0.75 and 1.5 times the original values (weekly cost Mon to Fri 1,134 to 1,171, original values 1,155 ± 11); clearly colder or hotter settings are 3 to 5 % worse. With I = 10^6, 0.75 and 1.5 times the original values were equally good (984 and 987), 0.4 and 3 times were about 4 % worse. Increasing I from 10^5 to 10^6 improves the objective by about 13 %, much more than any temperature choice. |
 | I10 | **Car sharing (drop-off and pick-up):** a car driver can take up to `ride_cap = 3` walkers of the **same shift**. At the start of the shift he drives them from the depot to their first patient (in the order of their first job), then starts his own route from the last drop point. After his last visit he collects them (in the order they finish, waiting if necessary) and drives everyone back to the depot. Stops need `drop_time = 1` min and no parking (pure driving time `tau_drive`). In between, riders walk. New neighborhood AssignRide (`sigma_AR = 0.04`): assign a walker to a driver or remove the ride; ChangeMode hands the riders to the new driver if he works the same shift. The driver's detour and the riders' time in the car count as travel time; waiting for the pick-up can cause overtime. `sigma_AR = 0` disables car sharing. | Asked for as an extension; rides only at the start and end of a shift keep the synchronization simple (rides during the shift, i.e. transfers, would couple routes like double visits and are left as an outlook). Test (`--max-iter 1 --runs 3`): objective −8.8 %, travel time 3,209 → 2,902 min/week, overtime 42 → 38, tardiness 57 → 64 min; about 16 rides per week, none at the weekend (≤ 4 caregivers, everyone has a car). |
 | I11 | **Maximum walking time per leg:** `max_walk = 20` min. Every walking minute above it adds `w_walk = 10` to the objective (soft constraint; at w1 = 1/4 one minute above the limit costs as much as 40 travel minutes). Applies to all legs of walkers, including the way from and to the depot unless they ride (I10). Reported as `walk_excess` in `kpis.json`. | Without the limit, car sharing produced walks of up to 27 min between areas. A penalty instead of a hard constraint keeps the SA able to move through infeasible intermediate solutions. Test: `walk_excess` = 0, longest walk 18 min, travel time 2,902 → 2,925 min/week. |
-| I12 | **Waiting time (idle time within a route) as a soft constraint:** every waiting minute adds `w_wait = 1/8` to the objective (half the travel weight w1; `w_wait = 0` disables it). Counted: arriving before the time window opens, waiting for the partner of a double visit, and at the car-sharing pick-up the driver waiting for a rider or a rider waiting for the driver (I10). Idle time after the last visit is not penalized: whoever finishes early can go home, and who that is is largely arbitrary. Reported as `wait_total` and `wait_per_nurse` in `kpis.json`. | Asked for as an extension. `w_wait` < w1 so the SA does not make detours just to avoid waiting, and `w_wait` < w2 so it does not arrive late instead of early. The penalty makes the SA pack jobs onto fewer caregivers, so idle time moves to the end of their shifts. Part of the waiting is structural (time windows clustered in the morning) and can only be reduced by the shift plan (step 1). Test (`--max-iter 1 --runs 3`): waiting time 8,667 → 2,801 min/week (−68 %), travel time 2,970 → 3,408, tardiness 46 → 106 min (max. 31 unchanged), overtime 38 → 50 min. |
+| I12 | **Waiting time (idle time within a route) as a soft constraint:** every waiting minute adds `w_wait = 1/8` to the objective (half the travel weight w1; `w_wait = 0` disables it). Counted: arriving before the time window opens, waiting for the partner of a double visit, and at the car-sharing pick-up the driver waiting for a rider or a rider waiting for the driver (I10). Idle time after the last visit is not penalized: whoever finishes early can go home, and who that is is largely arbitrary. Reported as `wait_total` in `kpis.json`. | Asked for as an extension. `w_wait` < w1 so the SA does not make detours just to avoid waiting, and `w_wait` < w2 so it does not arrive late instead of early. The penalty makes the SA pack jobs onto fewer caregivers, so idle time moves to the end of their shifts. Part of the waiting is structural (time windows clustered in the morning) and can only be reduced by the shift plan (step 1). Test (`--max-iter 1 --runs 3`): waiting time 8,667 → 2,801 min/week (−68 %), travel time 2,970 → 3,408, tardiness 46 → 106 min (max. 31 unchanged), overtime 38 → 50 min. |
 | I13 | **Continuity of care (patients preferably always see the same caregivers) as a soft constraint:** pass 1 solves the week as before. For each patient, the `cont_pool = 3` caregivers with the most visits in pass 1 form the patient's core team. Pass 2 solves every day again (still in parallel) and adds `w_cont = 2` per visit by a caregiver outside the core team (= 8 travel minutes at w1 = 1/4). Pass 2 starts from the pass-1 solution at `cont_t0 = 0.3` x T0, and the pass-1 solution is kept if it stays cheaper. `w_cont = 0` disables pass 2. Reported as `caregivers_per_patient` (mean/max distinct caregivers per week) and `core_team_share` in `kpis.json`, `foreign_visits` per day. | Asked for as an extension. The days are solved independently, so continuity over the week needs a reference; a core team from pass 1 keeps the days parallel (solving Mon → Sun sequentially would lose that and bias the plan towards Monday). Three people because each caregiver works about 5 days and double visits need two. If no core-team member works on a day, every assignment pays the same penalty, so it does not distort the search (34 of 397 caregiver visits per week are unavoidably foreign). Pass 2 from scratch never beat the pass-1 solution (run-to-run SA noise is larger than the penalty), hence the reheated warm start. Test (`--max-iter 1 --runs 3`): caregivers per patient 4.78 → 4.45 (max 9), core-team share 66.5 → 70.5 %, travel time 3,408 → 3,445, waiting 2,801 → 2,537, tardiness 106 → 104, overtime 50 → 50. With `w_cont = 5`: 4.05 (max 8), 76 %, but tardiness 136 and overtime 66. Runtime about +30 %. A true weekly SA is left as an outlook. |
 
 ## First observations from the test run

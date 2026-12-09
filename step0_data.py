@@ -44,7 +44,6 @@ class Job:
     b: int            # latest service end (whole visit inside [a, b], I8)
     p: int            # service duration
     q: int            # 1 or 2 caregivers (2 = both start together)
-    freq: float = 0.0
 
 
 @dataclass
@@ -153,7 +152,7 @@ def build_jobs(visits: pd.DataFrame, prm: DataParams) -> tuple[list[Job], pd.Dat
         b = max(b, min(HORIZON, a + p))                                      # visit must fit
         a = min(a, b - p)
         q = 2 if (grp["ncg"] >= 2).mean() >= prm.double_share else 1        # A10
-        jobs.append(Job(len(jobs), int(i), int(d), g, loc_of[i], a, b, p, q, round(freq, 2)))
+        jobs.append(Job(len(jobs), int(i), int(d), g, loc_of[i], a, b, p, q))
 
     nodes = pd.DataFrame({"node": [0] + [loc_of[p] for p in patients],
                           "patient": [0] + patients,
@@ -172,6 +171,10 @@ def _road_km(nodes: pd.DataFrame, prm: DataParams) -> np.ndarray:
     the curvature of the earth is negligible. One degree of longitude is cos(lat) shorter.
     """
     la, lo = nodes["lat"].to_numpy(), nodes["lon"].to_numpy()
+    # Cosine correction: going north/south, one degree is always about 111 km.
+    # Going east/west it is not, because the lines of longitude get closer togehter towards the poles (111 km at the equator, 0 km at the pole). In between, one degree east/west is
+    # 111 km * cos(latitude). In Oeiras (about 38.7 deg north) cos is about 0.78, so one degree east/west is only about 87 km. Without the cos, every east/west distance would come out
+    # about 28 percent too long. The area is only a few km wide, so the mean latitude is good enought.
     dy = (la[:, None] - la[None, :]) * KM_PER_DEG
     dx = (lo[:, None] - lo[None, :]) * KM_PER_DEG * math.cos(math.radians(la.mean()))
     return np.sqrt(dx ** 2 + dy ** 2) * prm.detour
@@ -188,6 +191,9 @@ def random_addresses(nodes: pd.DataFrame, prm: DataParams) -> pd.DataFrame:
         rad = prm.addr_radius_km * math.sqrt(rng.random())
         ang = rng.random() * 2 * math.pi
         lat.append(c_lat + rad * math.cos(ang) / KM_PER_DEG)
+        # Same cosine correction as in _road_km, just the other way round (km -> degrees):
+        # one degree east/west is shorter than 111 km here, so we divide by 111 * cos(latitude).
+        # Without it the 600 m circle would be about 28 % too wide east/west (an ellipse).
         lon.append(c_lon + rad * math.sin(ang) / (KM_PER_DEG * math.cos(math.radians(c_lat))))
     nodes = nodes.copy()
     nodes["lat"], nodes["lon"] = lat, lon

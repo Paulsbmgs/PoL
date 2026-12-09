@@ -204,29 +204,19 @@ def decode(inst: DayInstance, Pi, Theta, mu, ride, prm: SAParams, full: bool = F
             + prm.w_walk * walk_ex + prm.w_wait * wait_sum + prm.w_cont * foreign)
     if not full:
         return cost, None
-    service = [sum(jobs[j].p for j, _ in routes[k]) for k in range(m)]
-    shift_len = [inst.l[k] - inst.e[k] for k in range(m)]
-    no = [g + 1 for g in inst.nurse_ids]                 # caregiver numbers 1..10 as in the output files
     kpi = {
         "cost": cost,
         "travel_total": sum(TT),
-        "travel_per_nurse": {no[k]: TT[k] for k in range(m)},
         "tard_sum": sum_t,
         "tard_max": max_t,
         "OT_total": sum(OT),
         "walk_excess": walk_ex,
-        "OT_per_nurse": {no[k]: OT[k] for k in range(m)},
         "wait_total": wait_sum,
-        "wait_per_nurse": {no[k]: wait[k] for k in range(m)},
         "foreign_visits": foreign if pref else None,
         "caregiver_visits": sum(jb.q for jb in jobs),
-        "util_per_nurse": {no[k]: (service[k] + TT[k]) / shift_len[k] for k in range(m)},
-        "car_nurses": [no[k] for k in range(m) if mu[k] == CAR],
-        "ride_with": {no[r]: no[d] for d, rs in groups.items() for r in rs},   # rider -> driver
         "n_jobs": len(jobs),
         "n_nurses": m,
         "n_critical": sum(inst.critical),
-        "return": {no[k]: ret[k] for k in range(m)},
     }
     return cost, {"routes": routes, "tard": tard, "OT": OT, "kpi": kpi, "TT": TT}
 

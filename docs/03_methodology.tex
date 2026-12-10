@@ -1,0 +1,372 @@
+% =========================================================
+% 4 METHODOLOGY
+% Evaluation criterion: "Adequacy of the proposed methodology"
+% Sources in the repository (github.com/Paulsbmgs/PoL):
+%   pseudocode document "POL Lösungsansatz Schichtplanung und
+%   Tourenplanung (Pseudocode)", README (A1 to A20, I1 to I13),
+%   step0_data.py, step1_shifts.py, step2_sa.py, main.py, config.py,
+%   main_june.py, step2_sa_june.py, config_june.py (J1 to J7)
+% Required in the preamble:
+%   \usepackage{amsmath,booktabs,graphicx,tikz,natbib}
+%   \usetikzlibrary{positioning,arrows.meta,shapes.geometric,calc}
+% =========================================================
+\section{Methodology}
+\label{sec:methodology}
+
+The planning problem is solved in a hierarchical way: a weekly shift plan is computed first, the daily routes are planned for the caregivers on duty, and a feedback loop corrects the shift plan where the routes reveal a lack of staff. The weekly plan is then used as the reference for a monthly plan in which disruptions are absorbed by local repairs. The routing stage builds on the Home Health Care Routing and Scheduling Problem (HHCRSP) of \citet{mankowska2014} and on the multi-neighbourhood simulated annealing (SA) of \citet{ceschia2026}. All steps are formulated for a generic home care service with a given number of caregivers, shifts and vehicles; the values used for the case study are reported in Section~\ref{sec:problem}.
+
+% ---------------------------------------------------------
+\subsection{Overview of the Solution Approach}
+\label{sec:overview}
+
+An integrated model that chooses shifts, assignments, sequences and transport modes for a whole week at once would be too large to solve exactly, and the two types of decisions differ in nature. Shift planning is a staffing decision over the week with a coarse time grid, whereas routing is a detailed decision within one day. Once the shifts are fixed, the days are independent of each other, apart from continuity of care, which is handled separately (Section~\ref{sec:stage2}). This structure motivates the decomposition into the following steps, which is common in staff scheduling \citep{Ernst2004} and is summarised in Figure~\ref{fig:meth-overview}.
+
+\begin{itemize}
+  \item \textbf{Step 0, input preparation:} derives the jobs of a typical week, the travel times and the staffing demand per time slot from historical visit records.
+  \item \textbf{Step 1, shift planning:} a mixed-integer linear program (MILP) assigns each caregiver to at most one shift per day so that the staffing demand is covered.
+  \item \textbf{Step 2, daily routing:} for every day, a multi-neighbourhood SA assigns the jobs to the caregivers on duty, sequences them, fixes the start times and chooses the transport mode of each caregiver.
+  \item \textbf{Step 3, feedback:} time slots in which the routes show excessive lateness or overtime receive a higher staffing demand, and Steps 1 and 2 are repeated.
+  \item \textbf{Step 4, monthly plan:} the weekly plan is rolled out over the calendar of a month, and every day affected by a disruption is repaired with the SA of Step 2, penalising deviations from the weekly plan.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize, >=Stealth,
+  mbox/.style={draw, rounded corners=2pt, align=center, text width=2.45cm,
+              minimum height=1.25cm, inner sep=3pt},
+  mstep/.style={mbox, fill=tecnicoslate10},
+  mio/.style={mbox, dashed},
+  mdec/.style={draw, diamond, aspect=2.2, align=center, inner sep=1pt, fill=tecnicoslate10},
+  mlab/.style={font=\scriptsize, align=center}
+]
+  % row 1: weekly planning
+  \node[mio] (in) {Visit records,\\ areas, resources\\ ($N$, $V$, $\mathcal{S}$)};
+  \node[mstep, right=1.15cm of in] (s0) {\textbf{Step 0}\\ Input\\ preparation};
+  \node[mstep, right=1.15cm of s0] (s1) {\textbf{Step 1}\\ Shift planning\\ (MILP, week)};
+  \node[mstep, right=1.15cm of s1] (s2) {\textbf{Step 2}\\ Routing per day\\ (SA)};
+  % row 2: feedback and monthly plan
+  \node[mdec, below=0.75cm of s2] (s3) {\textbf{Step 3}\\ critical slots?};
+  \node[mbox, fill=tecnicoblue10, draw=tecnicobluedark1] (wp) at (s1 |- s3) {Weekly plan\\ (shifts, routes)};
+  \node[mstep] (s4) at (s0 |- s3) {\textbf{Step 4}\\ Repair of\\ disrupted days};
+  \node[mio] (mp) at (in |- s3) {Monthly plan};
+  \node[mlab, below=0.35cm of s4] (ev) {disruption events};
+  % arrows
+  \draw[->] (in) -- (s0);
+  \draw[->] (s0) -- node[mlab, above] {$J_d$, $\tau$\\[-1pt] $r_{dt}$} (s1);
+  \draw[->] (s1) -- node[mlab, above] {$K_d$\\[-1pt] $e_k$, $l_k$} (s2);
+  \draw[->] (s2) -- node[mlab, right] {$\Pi,\Theta,\mu,\eta$} (s3);
+  \draw[->] (s3) -- node[mlab, above] {no} (wp);
+  \draw[->] (s3.east) -- ++(0.45,0) |- ($(s1.north)+(0,0.45)$)
+        node[mlab, above, pos=0.75] {yes: $r_{dt} \leftarrow r_{dt}+1$} -- (s1.north);
+  \draw[->] (wp) -- node[mlab, above] {reference} (s4);
+  \draw[->] (s4) -- (mp);
+  \draw[->] (ev) -- (s4);
+\end{tikzpicture}}
+\caption{Overview of the solution approach. Steps 0 to 3 produce the weekly plan, Step 4 extends it to a monthly plan with disruptions.}
+\label{fig:meth-overview}
+\end{figure}
+
+Throughout this section, time is measured in minutes from the start of the daily service period, which covers $[0, t^{\max}]$ and is divided into slots $t \in \mathcal{T}$ of length $\Delta$. The planning week consists of the day types $d \in \mathcal{D}$. A set $\mathcal{K}$ of $N$ caregivers is available, together with a set $\mathcal{S}$ of shifts, where shift $s$ covers $[e_s, l_s]$, and $V$ vehicles per day. The locations are the depot (node 0) and one node per patient, with travel times $\tau^{\text{car}}_{uv}$ and $\tau^{\text{walk}}_{uv}$. On day $d$, a set of jobs $J_d$ must be served. Each job $j$ is one visit at the location $i_j$ of its patient, with a time window $[a_j, b_j]$, a service duration $p_j$ and a number of required caregivers $q_j \in \{1,2\}$. The caregivers on duty on day $d$ form the set $K_d \subseteq \mathcal{K}$, and caregiver $k$ works from $e_k$ to $l_k$.
+
+% ---------------------------------------------------------
+\subsection{Step 0: Preparation of the Model Inputs}
+\label{sec:meth-step0}
+
+The optimisation in Steps 1 to 4 requires three inputs: the job sets $J_d$ of a typical week, the travel time matrices and the staffing demand $r_{dt}$ per day and slot. In addition, the resources $N$, $V$ and $\mathcal{S}$ are given directly. Step 0 derives the three inputs from a log of past visits in which each record contains a patient, an area, a date, an arrival time, a departure time and a caregiver, which is the typical export of a home care management application. Steps 1 to 4 only rely on these inputs, so Step 0 can be replaced if agreed time windows or real travel times become available. The data and the values of all parameters of this step are presented in Section~\ref{sec:problem}.
+
+\subsubsection{Jobs and Time Windows}
+
+The records are turned into jobs with the following rules.
+\begin{enumerate}
+  \item Durations outside $[p^{\min}, p^{\max}]$ are treated as missing, while the record itself is kept for the remaining steps.
+  \item Records of the same patient and date whose arrivals are at most $\delta$ minutes apart are merged into one visit, and a visit is \emph{double} if it involves two different caregivers.
+  \item The day is divided into periods $g \in \mathcal{G}$ by fixed boundaries, and each visit is assigned to the period of its arrival. A pair of patient and period is assumed to identify one recurring care need, such as morning hygiene or lunch.
+  \item The frequency $f_{idg}$ is the share of the days of type $d$ on which patient $i$ was visited in period $g$. Each combination with $f_{idg} \geq \varphi$ becomes a job of day type $d$, so that the weekly plan contains only regular needs and occasional visits are left to daily operation.
+  \item The duration $p_j$ is the median of the valid durations of the corresponding visits, or the global median $\bar p$ if none is valid. The job requires $q_j = 2$ caregivers if the share of double visits is at least $\psi$, and $q_j = 1$ otherwise.
+  \item The time window is derived from the observed visits, since agreed windows are not recorded:
+  \begin{equation}
+    a_j = \Delta^{\text{tw}} \left\lfloor Q_{\pi^{\text{lo}}}(\text{arrivals}) / \Delta^{\text{tw}} \right\rfloor, \qquad
+    b_j = \Delta^{\text{tw}} \left\lceil Q_{\pi^{\text{hi}}}(\text{ends}) / \Delta^{\text{tw}} \right\rceil ,
+    \label{eq:tw}
+  \end{equation}
+  where $Q_\pi$ is the $\pi$-quantile, the end of a visit is its arrival plus its duration (or $p_j$ if missing), and $\Delta^{\text{tw}}$ is the rounding step. The window is clipped to $[0, t^{\max}]$ and widened if necessary so that $b_j - a_j \geq p_j$.
+\end{enumerate}
+We assume that the whole visit must take place within the window, so a visit is late if it ends after $b_j$. Using quantiles instead of the mean arrival makes the window wide for patients whose visit times vary and narrow for patients with a fixed routine.
+
+\subsubsection{Travel Times}
+
+Each patient is represented by one node, so that two jobs of the same patient have a travel time of zero. If real addresses are not available, each patient is placed at a random point, drawn uniformly within a radius $r^{\text{addr}}$ around the centre of their area, with a fixed random seed. The distance between two nodes with latitude $\phi$ and longitude $\lambda$ is computed on a locally flat map and multiplied by a detour factor $\beta$ to approximate the road distance:
+\begin{equation}
+  d_{uv} = \beta \, \kappa \sqrt{(\phi_u - \phi_v)^2 + \big((\lambda_u - \lambda_v)\cos\bar\phi\big)^2},
+\end{equation}
+where $\kappa$ is the length of one degree of latitude and $\bar\phi$ the mean latitude. With the speeds $v^{\text{walk}}$ and $v^{\text{car}}$ and a parking time $t^{\text{park}}$ per car trip, the travel times in minutes are
+\begin{equation}
+  \tau^{\text{walk}}_{uv} = \left\lceil \frac{60\, d_{uv}}{v^{\text{walk}}} \right\rceil, \qquad
+  \tau^{\text{drive}}_{uv} = \left\lceil \frac{60\, d_{uv}}{v^{\text{car}}} \right\rceil, \qquad
+  \tau^{\text{car}}_{uv} =
+  \begin{cases}
+    \min\{\tau^{\text{drive}}_{uv} + t^{\text{park}},\ \tau^{\text{walk}}_{uv}\} & \text{if $u$, $v$ in the same area,}\\
+    \tau^{\text{drive}}_{uv} + t^{\text{park}} & \text{otherwise.}
+  \end{cases}
+\end{equation}
+The minimum within an area approximates the option of parking once and continuing on foot; the walk back to the parked car is neglected. The pure driving time $\tau^{\text{drive}}$ is used for car sharing, where a driver only stops briefly to drop off or pick up a colleague (Section~\ref{sec:stage2}). The matrices are symmetric and do not depend on the time of day, and they can be replaced by the output of a routing service without changes to the following steps.
+
+\subsubsection{Staffing Demand}
+
+Step 1 needs the number of caregivers $r_{dt}$ required in each slot before the routes are known. The workload of job $j$ is estimated as $\omega_j = q_j (p_j + \bar\tau)$, where $\bar\tau$ is the mean travel time from a job location to its three nearest neighbours, weighted with the expected share of caregivers with a car, $\gamma = \min\{1,\ V / (N n^{\max} / |\mathcal{D}|)\}$, where $n^{\max}$ is the maximum number of shifts per caregiver and week (Section~\ref{sec:stage1}). The workload is spread evenly over the slots $\mathcal{T}_j = \{t : \Delta t < b_j,\ \Delta(t+1) > a_j\}$ that overlap the time window, which gives
+\begin{equation}
+  r_{dt} = \max\left\{ \left\lceil \frac{1}{\Delta} \sum_{j \in J_d : t \in \mathcal{T}_j} \frac{\omega_j}{|\mathcal{T}_j|} \right\rceil ,\ \max_{j \in J_d : t \in \mathcal{T}_j} q_j \right\}.
+  \label{eq:demand}
+\end{equation}
+The second term ensures that two caregivers are on duty whenever a double visit can take place. No safety buffer is added, since errors of this estimate are corrected by the feedback loop in Step 3.
+
+% ---------------------------------------------------------
+\subsection{Step 1: Weekly Shift Planning}
+\label{sec:stage1}
+
+The shift plan is obtained from a coverage model in the tradition of \citet{Dantzig1954}. The binary variable $x_{kds}$ equals 1 if caregiver $k$ works shift $s$ on day $d$, and the continuous variables $u_{dt}, o_{dt} \geq 0$ measure under- and overstaffing in slot $t$. The parameter $\text{cov}_{st}$ equals 1 if slot $t$ lies completely within shift $s$. The model reads
+\begin{align}
+  \min \quad & \sum_{d \in \mathcal{D}} \sum_{t \in \mathcal{T}} \left( c_u\, u_{dt} + c_o\, o_{dt} \right) \label{eq:z1}\\
+  \text{s.t.} \quad
+  & \sum_{s \in \mathcal{S}} x_{kds} \leq 1 && \forall k \in \mathcal{K},\ d \in \mathcal{D} \label{eq:n1}\\
+  & \sum_{k \in \mathcal{K}} \sum_{s \in \mathcal{S}} \text{cov}_{st}\, x_{kds} + u_{dt} - o_{dt} = r_{dt} && \forall d \in \mathcal{D},\ t \in \mathcal{T} \label{eq:n2}\\
+  & n^{\min} \leq \sum_{d \in \mathcal{D}} \sum_{s \in \mathcal{S}} x_{kds} \leq n^{\max} && \forall k \in \mathcal{K} \label{eq:n3}\\
+  & \sum_{d \in \mathcal{D}^{\text{we}}} \sum_{s \in \mathcal{S}} x_{kds} \leq n^{\text{we}} && \forall k \in \mathcal{K} \label{eq:n4}\\
+  & x_{kds} \in \{0,1\}, \quad u_{dt},\, o_{dt} \geq 0 . \nonumber
+\end{align}
+Constraint~\eqref{eq:n1} allows at most one shift per caregiver and day, \eqref{eq:n2} balances the staff on duty against the demand of every slot, \eqref{eq:n3} enforces the contractual number of shifts per week and \eqref{eq:n4} limits the number of shifts on the weekend days $\mathcal{D}^{\text{we}}$ to distribute them fairly. Since $u_{dt}$ can absorb any shortage, the model is always feasible, and the choice $c_u \gg c_o$ makes coverage the first priority, while overstaffing is only used to spread unavoidable surplus. The total understaffing $U = \sum_{d,t} u_{dt}$ indicates whether the workforce is sufficient for the estimated demand.
+
+The model relies on the following assumptions. All caregivers are equally qualified and may work any shift. Breaks are not modelled. A minimum rest time between two consecutive days is not imposed, because it is respected by construction if the gap between the latest shift end and the earliest shift start exceeds the legal minimum; otherwise, constraints $x_{kds} + x_{k,d+1,s'} \leq 1$ for conflicting pairs $(s, s')$ would have to be added. The model has $N |\mathcal{D}| |\mathcal{S}|$ binary variables and is solved to optimality with Gurobi through the PuLP interface. Its solution defines, for every day, the set $K_d$ of caregivers on duty and their shift limits $e_k = e_s$ and $l_k = l_s$, which are the input of Step 2.
+
+% ---------------------------------------------------------
+\subsection{Step 2: Daily Routing with Multi-Neighbourhood Simulated Annealing}
+\label{sec:stage2}
+
+\subsubsection{Daily Routing Problem}
+\label{sec:adaptation}
+
+For each day $d$, the jobs $J_d$ are assigned to the caregivers $K_d$ on duty. A solution determines which $q_j$ caregivers serve each job, the order of the jobs in each route, the start time $s_j$ of each job and, for each caregiver, whether they use one of the $V$ vehicles or walk. Every route starts at the depot at $e_k$ and ends there. A job cannot start before $a_j$, so an early caregiver waits, and both caregivers of a double job start together. Caregiver $k$ is \emph{eligible} for job $j$ if the shift allows the visit to start early enough to end within the window and to end before the shift ends:
+\begin{equation}
+  E_j = \{ k \in K_d : e_k \leq b_j - p_j,\ \ a_j + p_j \leq l_k \}.
+  \label{eq:elig}
+\end{equation}
+If $|E_j| < q_j$, the job is flagged as \emph{critical} for Step 3 and all caregivers on duty are allowed, so that a solution always exists. Lateness, overtime and the additional requirements below are soft constraints and are penalised in the objective.
+
+Compared with the HHCRSP of \citet{mankowska2014} and \citet{ceschia2026}, the problem is extended in several ways. Caregivers have individual shift limits instead of a common working period, and returning to the depot after $l_k$ is penalised as overtime in a separate term, whereas \citet{ceschia2026} add a late return to the depot to the lateness terms. A visit is late if it ends after $b_j$, while \citet{ceschia2026} measure lateness at the start of a service. Eligibility follows from the shifts instead of skills. A patient may have several jobs per day, each with its own window. The transport mode is a decision, with at most $V$ caregivers using a car, and a driver may take walking colleagues along at the start and end of the shift (car sharing). Of the synchronisation types of the HHCRSP, only simultaneous double visits are needed.
+
+\subsubsection{Solution Representation and Decoding}
+
+Following \citet{ceschia2026}, a solution is not stored as a set of routes but in an indirect form, from which the schedule is decoded. Here, it consists of four components:
+\begin{itemize}
+  \item a global order $\Pi$ of all jobs of the day, in which each caregiver visits their jobs;
+  \item the assignment $\Theta_j \subseteq E_j$ with $|\Theta_j| = q_j$ for every job;
+  \item the transport mode $\mu_k \in \{\text{car}, \text{walk}\}$ of every caregiver, with $|\{k : \mu_k = \text{car}\}| \leq V$;
+  \item the car sharing assignment $\eta_k$, which is either empty or a driver of the same shift who takes walker $k$ along, with at most $C$ passengers per driver.
+\end{itemize}
+
+The decoder turns such a solution into a schedule. Each caregiver starts at time $t_k = e_k$ at node $v_k = 0$. The jobs are processed in the order of $\Pi$. For job $j$, each assigned caregiver $k \in \Theta_j$ arrives at $A_{jk} = t_k + \tau^{\mu_k}_{v_k i_j}$, and the job starts as soon as the window is open and all its caregivers are present:
+\begin{equation}
+  s_j = \max\Big\{ a_j,\ \max_{k \in \Theta_j} A_{jk} \Big\}, \qquad
+  T_j = \max\{0,\ s_j + p_j - b_j\}.
+\end{equation}
+For each $k \in \Theta_j$, the travel time is added to $TT_k$, the waiting time $s_j - A_{jk}$ to $W_k$, and the caregiver moves on with $t_k \leftarrow s_j + p_j$ and $v_k \leftarrow i_j$. After the last job, caregiver $k$ returns to the depot at $t^{\text{ret}}_k = t_k + \tau^{\mu_k}_{v_k 0}$, which gives the overtime $OT_k = \max\{0,\ t^{\text{ret}}_k - l_k\}$. A caregiver without jobs causes neither travel nor overtime.
+
+Car sharing is restricted to the start and the end of the shift, which keeps the routes independent during the day. At $e_k$, a driver takes their passengers from the depot to the location of each passenger's first job, in the order in which these jobs appear in $\Pi$, and then starts their own route from the last drop-off point. After their last job, the driver collects the passengers in the order in which they finish, waiting if necessary, and drives everyone back to the depot. These trips use the pure driving time $\tau^{\text{drive}}$ plus a stop time $t^{\text{stop}}$ per drop-off or pick-up, the time in the car counts as travel time for driver and passengers, and waiting at the pick-up counts as waiting time.
+
+\subsubsection{Objective Function}
+
+The cost of a decoded solution is the weighted sum of seven terms,
+\begin{equation}
+  f = w_1 \sum_{k} TT_k + w_2 \sum_{j} q_j T_j + w_3 \max_{j} T_j + w_4 \sum_{k} OT_k
+    + w^{\text{walk}} X^{\text{walk}} + w^{\text{wait}} \sum_{k} W_k + w^{\text{cont}} F .
+  \label{eq:obj}
+\end{equation}
+The first three terms correspond to the objective of \citet{mankowska2014} and \citet{ceschia2026}, who weight them equally with $1/3$. We add the overtime term and weight all four terms equally with $1/4$. The last three terms model further requirements of the service. The terms are defined as follows.
+
+\medskip
+{\centering $\displaystyle w_1 \sum_{k \in K_d} TT_k$\par}
+\smallskip
+\noindent Total travel time of all caregivers on duty, including the trips from and to the depot and the time spent in a car as a passenger.
+
+\medskip
+{\centering $\displaystyle w_2 \sum_{j \in J_d} q_j T_j$\par}
+\smallskip
+\noindent Total lateness, where $T_j = \max\{0,\ s_j + p_j - b_j\}$ is the time by which job $j$ ends after its window closes. As in \citet{ceschia2026}, lateness is counted per caregiver visit, so a late double job counts twice.
+
+\medskip
+{\centering $\displaystyle w_3 \max_{j \in J_d} T_j$\par}
+\smallskip
+\noindent Maximum lateness of a single job, which prevents the total lateness from being concentrated on a few patients.
+
+\medskip
+{\centering $\displaystyle w_4 \sum_{k \in K_d} OT_k$\par}
+\smallskip
+\noindent Total overtime, where $OT_k = \max\{0,\ t^{\text{ret}}_k - l_k\}$ is the time by which caregiver $k$ returns to the depot after the end of the shift.
+
+\medskip
+{\centering $\displaystyle w^{\text{walk}} X^{\text{walk}}, \qquad X^{\text{walk}} = \sum \max\{0,\ \tau^{\text{walk}}_{uv} - \bar\tau^{\text{walk}}\}$\par}
+\smallskip
+\noindent Excess walking time. For every leg $(u,v)$ walked by a caregiver without a car, including the trips from and to the depot unless the caregiver rides with a driver, the minutes above the limit $\bar\tau^{\text{walk}}$ are summed, so that long walks are avoided.
+
+\medskip
+{\centering $\displaystyle w^{\text{wait}} \sum_{k \in K_d} W_k$\par}
+\smallskip
+\noindent Waiting time within the routes: waiting for a window to open, for the partner of a double visit and at the car sharing pick-up. Idle time after the last job is not counted, since a caregiver who finishes early can go home. The weight $w^{\text{wait}}$ is set below $w_1$ and $w_2$, so that waiting is not avoided by detours or late arrivals.
+
+\medskip
+{\centering $\displaystyle w^{\text{cont}} F$\par}
+\smallskip
+\noindent Number of caregiver visits made by someone outside the core team of the patient (Section~\ref{sec:continuity}). This term favours continuity of care, so that each patient is visited by as few different caregivers as possible.
+
+\medskip
+\noindent Lateness, overtime and the last three terms are soft constraints. Treating them as penalties rather than hard constraints allows the search to pass through intermediate solutions that violate them.
+
+\subsubsection{Neighbourhoods and Simulated Annealing}
+\label{sec:neighborhoods}
+
+The SA explores the solution space with five neighbourhoods, each selected with a fixed probability $\sigma$. The first three are taken from \citet{ceschia2026}, the last two are added for the transport mode and car sharing.
+\begin{itemize}
+  \item \emph{MovePatient (MP)}: a job $j$ is moved to a new position in $\Pi$ and receives a new random set of $q_j$ eligible caregivers. MP is the main neighbourhood and is chosen with the remaining probability $\sigma_{\text{MP}} = 1 - \sigma_{\text{SP}} - \sigma_{\text{IRS}} - \sigma_{\text{CM}} - \sigma_{\text{AR}}$.
+  \item \emph{SwapPatients (SP)}: two jobs with the same $q_j$ exchange their positions in $\Pi$ and their caregivers (for double jobs, optionally crosswise).
+  \item \emph{InRouteSwap (IRS)}: two jobs of the same caregiver exchange their positions in $\Pi$.
+  \item \emph{ChangeMode (CM)}: a caregiver with a car hands it to a walking caregiver. The passengers of the former driver move to the new driver if both work the same shift, and walk otherwise. CM is only used if $|K_d| > V$.
+  \item \emph{AssignRide (AR)}: a walking caregiver is assigned to a driver of the same shift with a free seat, or an existing ride is removed.
+\end{itemize}
+A move that would violate eligibility or does not change the solution is rejected and redrawn, up to 20 times per iteration.
+
+The search follows the SA scheme of \citet{ceschia2026}, which is based on \citet{kirkpatrick1983}. The initial solution is random: a random order $\Pi$, random eligible caregivers for each job, $\min\{V, |K_d|\}$ randomly chosen drivers and no car sharing. In each iteration, a neighbour is drawn with one of the neighbourhoods above and evaluated with the decoder. The search is controlled by the following rules.
+
+\medskip
+{\centering $\displaystyle P(\text{accept}) = \begin{cases} 1 & \text{if } \Delta f \leq 0,\\ e^{-\Delta f / T} & \text{otherwise} \end{cases}$\par}
+\smallskip
+\noindent Acceptance rule (Metropolis criterion). A neighbour that does not increase the cost, $\Delta f = f_{\text{new}} - f_{\text{current}} \leq 0$, is always accepted. A worse neighbour is accepted with a probability that decreases with the cost increase $\Delta f$ and with the temperature $T$. At high temperatures, the search can therefore leave local optima, while at low temperatures it accepts almost only improvements.
+
+\medskip
+{\centering $\displaystyle T \leftarrow \alpha\, T, \qquad T_0 \geq T \geq T_f$\par}
+\smallskip
+\noindent Cooling schedule. The temperature starts at $T_0$ and is multiplied by the cooling rate $\alpha < 1$ after each temperature level, until the final temperature $T_f$ is reached.
+
+\medskip
+{\centering $\displaystyle N_T = \frac{\ln(T_f / T_0)}{\ln \alpha}$\par}
+\smallskip
+\noindent Number of temperature levels, that is, how often the temperature must be reduced by $\alpha$ to go from $T_0$ to $T_f$. With the values of Table~\ref{tab:meth-params}, $N_T \approx 279$.
+
+\medskip
+{\centering $\displaystyle N_s = \frac{I}{N_T}$\par}
+\smallskip
+\noindent Number of neighbours sampled per temperature level. The total budget of $I$ iterations is spread evenly over the levels, so the run length is fixed in advance; for $I = 10^5$, $N_s \approx 358$.
+
+\medskip
+{\centering $\displaystyle \text{accepted} \geq \rho\, N_s$\par}
+\smallskip
+\noindent Cut-off. A temperature level ends early once $\rho N_s$ neighbours have been accepted. This happens mainly at high temperatures, where many neighbours are accepted, and saves iterations for the later levels.
+
+\medskip
+{\centering $\displaystyle N_s = \frac{I - i}{\ln(T_f / T) / \ln \alpha}$\par}
+\smallskip
+\noindent Update after each level. Since the cut-off can end levels early, the number of samples per level is recomputed from the remaining budget $I - i$, where $i$ is the number of iterations used so far, and the remaining number of levels.
+
+\medskip
+\noindent The best solution found during the run is returned. Each day is solved with $R$ independent runs with different random seeds, the best run is kept, and the days are solved in parallel. All random decisions use fixed seeds, so the results are reproducible.
+
+The parameters of the SA are taken unchanged from \citet{ceschia2026} (Table~\ref{tab:meth-params}). Since the acceptance probability depends on the ratio $\Delta f / T$ and the cost differences grow with the travel and service times, this is only justified if these times are of a similar magnitude. In the instances published with the SA \citep{ceschia2026}, the mean travel time between two patients ranges from about 15 to 40 minutes, time windows last 120 minutes and services 30 to 40 minutes. In our instances, the mean travel time between the patients of a weekday is about 10 minutes by car and 27 minutes on foot, the median time window lasts 90 minutes and the median service 28 minutes, which is of the same order. A preliminary test, in which $T_0$ and $T_f$ were scaled by a common factor, confirmed that the objective is flat around the original values.
+
+\subsubsection{Continuity of Care}
+\label{sec:continuity}
+
+Since the days are solved independently, continuity over the week requires a common reference. The routing is therefore performed in two passes. In the first pass, the week is solved without the continuity term. For each patient $i$, the $n^{\text{core}}$ caregivers with the most visits to $i$ in this solution form the core team $P_i$, and $F = \sum_j \sum_{k \in \Theta_j} \mathbf{1}[k \notin P_{i_j}]$. In the second pass, every day is solved again with the full objective~\eqref{eq:obj}, starting from the first-pass solution with the reduced start temperature $\kappa T_0$, and the first-pass solution is kept if it remains cheaper. This keeps the days parallel and avoids the bias of a sequential approach, in which the first day of the week would determine the teams of all others.
+
+\begin{table}[htbp]
+\centering
+\caption{Parameters of the routing stage (Step 2) and the repair stage (Step 4). Values marked with $^*$ are taken from \citet{ceschia2026}, all others are our own choices.}
+\label{tab:meth-params}
+\small
+\begin{tabular}{l>{\raggedright\arraybackslash}p{9.5cm}l}
+\toprule
+Symbol & Meaning & Value \\
+\midrule
+$w_1, w_2, w_3, w_4$ & weights of travel time, total lateness, maximum lateness and overtime & $1/4$ each \\
+$\bar\tau^{\text{walk}}$, $w^{\text{walk}}$ & walking limit per leg, penalty per minute above it & 20 min, 10 \\
+$w^{\text{wait}}$ & penalty per minute of waiting & $1/8$ \\
+$n^{\text{core}}$, $w^{\text{cont}}$ & core team size, penalty per visit outside the core team & 3, 2 \\
+$C$, $t^{\text{stop}}$ & passengers per car, stop time to drop off or pick up & 3, 1 min \\
+$T_0$, $T_f$ & start and final temperature & 6.11$^*$, 0.13$^*$ \\
+$\alpha$, $\rho$ & cooling rate, cut-off ratio & 0.9863$^*$, 0.063$^*$ \\
+$\sigma_{\text{SP}}$, $\sigma_{\text{IRS}}$ & probabilities of SP and IRS & 0.04$^*$, 0.04$^*$ \\
+$\sigma_{\text{CM}}$, $\sigma_{\text{AR}}$ & probabilities of CM and AR & 0.04, 0.04 \\
+$\kappa$ & start temperature factor for warm starts & 0.3 \\
+% TODO: check which I and R were used for the final results (code default: I = 10^5, R = 3)
+$I$, $R$ & iterations per run, runs per day & $10^5$, 3 \\
+\midrule
+$w^{\text{chg}}$ & penalty per visit by another caregiver than planned & 2 \\
+$w^{\text{dev}}$, $\delta^{\text{tol}}$ & penalty per minute of start deviation, tolerance & 0.25, 15 min \\
+$w^{\text{app}}$ & penalty for an appointment without a car or per minute late & 100 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------
+\subsection{Step 3: Feedback Between Routing and Shift Planning}
+\label{sec:meth-feedback}
+
+The demand estimate~\eqref{eq:demand} cannot capture the exact travel times, the synchronisation of double visits or the sequence of jobs in a route. Step 3 therefore uses the routes to locate slots in which the shift plan provides too few caregivers. After Step 2, the set of critical slots is
+\begin{equation}
+  \mathcal{C} = \big\{ (d,t) : \exists\, j \in J_d \text{ with } t \in \mathcal{T}_j \text{ and } \left(T_j > \theta^{\text{tard}} \text{ or } |E_j| < q_j\right) \big\}
+  \ \cup\ \big\{ (d,\ l_k/\Delta - 1) : k \in K_d,\ OT_k > \theta^{\text{OT}} \big\},
+\end{equation}
+that is, all slots overlapping the window of a job that is more than $\theta^{\text{tard}}$ minutes late or lacks eligible caregivers, and the last slot of every shift with more than $\theta^{\text{OT}}$ minutes of overtime. The procedure is as follows:
+\begin{enumerate}
+  \item Set $h = 1$ and store the original demand $r^{0} = r$.
+  \item Solve the shift model (Step 1) with the current demand $r$ and route all days (Step 2).
+  \item Compute $\mathcal{C}$, the total routing cost $\sum_{d} f_d$ and the understaffing with respect to $r^0$.
+  \item If $\mathcal{C} = \emptyset$ or $h = H$, stop. Otherwise set $r_{dt} \leftarrow r_{dt} + 1$ for all $(d,t) \in \mathcal{C}$, $h \leftarrow h + 1$ and go to 2.
+\end{enumerate}
+The final plan is the iteration with the lowest total routing cost, which is not necessarily the last one, since a higher demand in one slot can move a shift away from another slot. Understaffing is reported against the original demand $r^0$ to keep the iterations comparable. If the number of shifts per caregiver is fixed ($n^{\min} = n^{\max}$), the feedback can only redistribute shifts and not add capacity; understaffing that remains after the loop then indicates that the workforce is insufficient. We use $\theta^{\text{tard}} = 15$~min, $\theta^{\text{OT}} = 30$~min and at most $H = 5$ iterations.
+
+% ---------------------------------------------------------
+\subsection{Step 4: Extension to a Monthly Plan with Disruptions}
+\label{sec:challenge2}
+
+The second part of the problem extends the weekly plan to a monthly plan in which disruptions are absorbed with as few changes as possible. The underlying principle is that the weekly plan serves as the reference: every date of the month adopts the shifts and routes of its weekday, and only dates affected by a disruption are re-optimised. This keeps the plan familiar for caregivers and patients and limits the computational effort to the disturbed days.
+
+\subsubsection{Disruption Types}
+
+Five types of events are considered, each of which modifies the instance of the affected day as shown in Table~\ref{tab:meth-events}. The events are read from an input file with one row per event (date, type, affected caregiver or patient, time); for testing, a generator draws a given number of valid random events of each type. For a medical appointment at time $T^{\text{app}}$, we assume that a caregiver with a car picks up the patient at home, drives them to the appointment and back, with a fixed travel time $\tau^{\text{doc}}$ each way and an appointment duration $p^{\text{doc}}$ (30 and 60 minutes in our tests).
+
+\begin{table}[htbp]
+\centering
+\caption{Disruption types and their effect on the instance of the affected day.}
+\label{tab:meth-events}
+\small
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{10.0cm}>{\raggedright\arraybackslash}p{2.2cm}}
+\toprule
+Event & Modification of the day instance & Duration \\
+\midrule
+Caregiver absence & caregiver removed from $K_d$, no replacement & one day \\
+Cancellation & all jobs of the patient removed & one day \\
+Medical appointment & new job with $[a_j, b_j] = [T^{\text{app}} - \tau^{\text{doc}},\ T^{\text{app}} + p^{\text{doc}} + \tau^{\text{doc}}]$, $p_j = b_j - a_j$, $q_j = 1$, car required; regular jobs of the patient whose window overlaps $[a_j, b_j]$ removed & one day \\
+Change of condition & $q_j = 2$ for all jobs of the patient & rest of the month \\
+Vehicle breakdown & $V \leftarrow V - 1$ & one day \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Repair of a Disrupted Day}
+
+The repair proceeds in three steps.
+\begin{enumerate}
+  \item \emph{Adaptation.} The reference solution $(\Pi, \Theta, \mu, \eta)$ of the weekday is mapped onto the modified instance. Removed jobs and caregivers are deleted, and new appointment jobs are inserted into $\Pi$ according to the start of their window. Jobs that lack caregivers, because of an absence or a change of condition, receive one at a time the eligible caregiver who increases $f$ the least. If there are more drivers than vehicles, the car is taken from the driver whose loss increases $f$ the least; if a vehicle becomes free, it is given to the walker who gains the most. Passengers of a driver who loses the car walk.
+  \item \emph{Re-optimisation.} The adapted solution is the starting point of the SA of Step 2, run $R$ times with the reduced start temperature $\kappa T_0$ and the extended objective $f + f^{\text{stab}}$ with
+  \begin{equation}
+    f^{\text{stab}} = w^{\text{chg}} \sum_{j} \sum_{k \in \Theta_j} \mathbf{1}\big[k \notin \Theta^{\text{ref}}_j\big]
+      + w^{\text{dev}} \sum_{j} \max\big\{0,\ |s_j - s^{\text{ref}}_j| - \delta^{\text{tol}}\big\}
+      + w^{\text{app}} \sum_{j \in J^{\text{app}}} \big( \mathbf{1}[\mu_{k_j} = \text{walk}] + s_j - a_j \big),
+  \end{equation}
+  where $\Theta^{\text{ref}}_j$ and $s^{\text{ref}}_j$ are the caregivers and the start time of job $j$ in the reference plan and $J^{\text{app}}$ is the set of appointment jobs, each served by caregiver $k_j$. The first term penalises every visit made by another caregiver than planned, the second every start time that moves by more than the tolerance $\delta^{\text{tol}}$, and the third enforces that appointments are served by car and on time.
+  \item \emph{Selection.} The best solution of the runs is kept, unless the adapted solution is cheaper.
+\end{enumerate}
+The core teams $P_i$ of the weekly plan are kept, so that a repaired day is evaluated with the same objective as the weekly plan. The repaired days are independent of each other and are solved in parallel. A change of condition is the only event that lasts beyond one day; from its date on, the reference plan of every weekday that contains a job of the patient is repaired once and becomes the new reference for all later dates. These updates are processed in chronological order before the daily repairs.
+
+The repair relies on the following assumptions. The shift plan remains fixed during the month: an absent caregiver is not replaced and no additional shifts are scheduled, so the experiment shows how far the disruptions can be absorbed by re-routing alone. Each date adopts the plan of its weekday, public holidays are ignored and the set of patients stays constant. The performance of the monthly plan is evaluated with the objective $f$ without the stability term, and every repaired day is compared with the undisturbed weekly plan of the same weekday.
